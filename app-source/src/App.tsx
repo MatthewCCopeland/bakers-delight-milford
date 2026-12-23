@@ -1,8 +1,9 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { CakeSliceIcon, ListChecksIcon, SearchIcon, SearchXIcon, ShoppingBagIcon, SigmaIcon, XIcon } from 'lucide-react'
+import { CircleUserRoundIcon, InfoIcon, ListChecksIcon, LogOutIcon, SearchIcon, SearchXIcon, ShoppingBagIcon, SigmaIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -40,7 +41,7 @@ function TimeHeading({ time, orders, view }: { time: string; orders: Order[]; vi
     <div className="flex items-center gap-2.5 px-1">
       <h2 className="text-2xl font-semibold whitespace-nowrap tabular-nums short:text-xl">{time || 'No pickup time'}</h2>
       {view === 'pack' && left.length > 0 && mins <= 30 && (mins < 0
-        ? <Badge className="h-7 px-2.5 text-sm">Late</Badge>
+        ? <Badge variant="destructive" className="h-7 px-2.5 text-sm">Late</Badge>
         : <Badge className="h-7 bg-warn px-2.5 text-sm text-warn-foreground">Due in {mins} min</Badge>)}
       <span className="ml-auto truncate text-sm text-muted-foreground">
         {view === 'pickup' ? plural(orders.length, 'order') : left.length ? plural(units(left), 'item') + ' left' : 'All packed'}
@@ -112,26 +113,36 @@ export default function App() {
     : filter === 'todo' ? 'Every order has been picked up' : 'No orders picked up yet'
 
   const title = (
-    <div className="flex min-w-0 items-center gap-2 text-white md:shrink-0 short:shrink-0">
-      <CakeSliceIcon className="size-5 shrink-0" aria-hidden />
-      <h1 className="truncate text-lg font-semibold">Bakers Delight Milford</h1>
+    <div className="flex min-w-0 items-center gap-2.5 md:shrink-0 short:shrink-0">
+      <img src="./icon.png" alt="Bakers Delight" width="32" height="32" className="size-8 shrink-0 rounded-md" />
+      <h1 className="truncate text-lg font-semibold">Christmas orders</h1>
     </div>
   )
-  const footer = (
-    <footer className="mt-auto flex flex-wrap items-center justify-center gap-x-2 pt-6 text-sm text-muted-foreground">
-      {upToDate && orders && <span className="w-full text-center">Up to date at {upToDate}. Checks for changes every 10 seconds.</span>}
-      {(signedIn || email) && <Button id="sign-out" data-no-renew variant="ghost" className="h-11 max-w-full" onClick={signOut}><span className="truncate">Sign out{email && ` (${email})`}</span></Button>}
-      <Button asChild variant="ghost" className="h-11"><a href="about.html">About and privacy</a></Button>
-    </footer>
+  const menu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button id="account" data-no-renew variant="ghost" aria-label="Account and sign out" className="size-11 rounded-full"><CircleUserRoundIcon className="size-6" /></Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto max-w-[calc(100vw-1rem)] min-w-60">
+        {(signedIn || email) && (
+          <>
+            <DropdownMenuLabel className="px-3 py-2 text-sm font-normal wrap-anywhere">Signed in{email && <> as <span className="block text-base font-medium text-foreground">{email}</span></>}</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem id="sign-out" className="min-h-12 gap-3 px-3 text-base" onSelect={signOut}><LogOutIcon className="size-5" />Sign out</DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuItem asChild className="min-h-12 gap-3 px-3 text-base"><a href="about.html"><InfoIcon className="size-5" />About and privacy</a></DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
   const page = 'flex min-h-dvh flex-col pr-[env(safe-area-inset-right)]'
-  const bar = 'sticky top-0 z-20 bg-brand pt-[env(safe-area-inset-top)]'
+  const bar = 'sticky top-0 z-20 border-b bg-card pt-[env(safe-area-inset-top)]'
   const body = 'mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 pt-4 pb-4 short:gap-2.5 short:px-3 short:pt-2.5'
 
   if (!orders) {
     return (
       <div className={cn(page, 'pl-[env(safe-area-inset-left)]')}>
-        <header className="bg-brand pt-[env(safe-area-inset-top)]"><div className="mx-auto flex h-14 max-w-7xl items-center px-4 short:h-11">{title}</div></header>
+        <header className="border-b bg-card pt-[env(safe-area-inset-top)]"><div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 short:h-12">{title}{menu}</div></header>
         <main className={cn(body, 'pb-[max(1rem,env(safe-area-inset-bottom))]')}>
           {message && <Message text={message} />}
           {gate?.kind === 'first' ? <Intro problem={gate.problem} /> : gate ? <Gatekeeper gate={gate} /> : (
@@ -139,7 +150,6 @@ export default function App() {
               {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-44 rounded-xl" />)}
             </div>
           )}
-          {footer}
         </main>
       </div>
     )
@@ -149,14 +159,15 @@ export default function App() {
     <Tabs value={view} onValueChange={(v) => go(v as View)} orientation={rail ? 'vertical' : 'horizontal'} className="gap-0">
       <div className={cn(page, 'pb-[calc(5.25rem+env(safe-area-inset-bottom))] rail:pb-0 rail:pl-[calc(6.5rem+env(safe-area-inset-left))] short:pl-[calc(5.5rem+env(safe-area-inset-left))]')}>
         <header className={bar}>
-          <div className="mx-auto flex max-w-7xl flex-col gap-2.5 px-4 py-3 md:flex-row md:items-center md:gap-6 short:flex-row short:items-center short:gap-4 short:px-3 short:py-1.5">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 pt-1.5 pb-3 md:flex-nowrap md:py-3 short:flex-nowrap short:px-3 short:py-1.5">
             {title}
-            <InputGroup className="h-12 border-transparent bg-card md:ml-auto md:max-w-md short:h-11 short:max-w-none short:flex-1 dark:bg-card">
+            <InputGroup className="order-last h-12 border-border bg-background md:order-none md:ml-auto md:max-w-md short:order-none short:h-11 short:max-w-none short:flex-1">
               <InputGroupAddon><SearchIcon className="size-5" /></InputGroupAddon>
               <InputGroupInput id="search" type="search" enterKeyHint="search" autoComplete="off" aria-label="Find a name, phone or item" placeholder="Find a name, phone or item"
                 className="h-full text-base md:text-base [&::-webkit-search-cancel-button]:hidden" value={search} onChange={(e) => { setSearch(e.target.value); setOpen('') }} />
               {search && <InputGroupAddon align="inline-end"><InputGroupButton aria-label="Clear search" className="size-10" onClick={() => setSearch('')}><XIcon className="size-5" /></InputGroupButton></InputGroupAddon>}
             </InputGroup>
+            {menu}
           </div>
         </header>
 
@@ -202,14 +213,14 @@ export default function App() {
               </EmptyHeader>
             </Empty>
           )}
-          {footer}
+          <p className="mt-auto pt-4 text-center text-sm text-muted-foreground">Up to date at {upToDate}. Checks for changes every 10 seconds.</p>
         </main>
       </div>
 
       <nav aria-label="Screens" className="fixed inset-x-0 bottom-0 z-30 border-t bg-card pb-[env(safe-area-inset-bottom)] rail:inset-y-0 rail:right-auto rail:border-t-0 rail:border-r rail:pt-[env(safe-area-inset-top)] rail:pl-[env(safe-area-inset-left)]">
         <TabsList className="mx-auto grid h-auto! w-full max-w-xl grid-cols-3 gap-1.5 rounded-none bg-transparent p-2 rail:h-full! rail:w-26 rail:grid-cols-1 rail:content-start rail:gap-2 short:w-22 short:auto-rows-fr short:content-stretch short:gap-1 short:p-1.5">
           {tabs.map(({ v, name, note, icon: Icon }) => (
-            <TabsTrigger key={v} value={v} className="h-auto min-h-16 flex-col justify-center! gap-0.5 px-1 py-1.5 whitespace-normal text-muted-foreground after:hidden data-active:bg-primary! data-active:text-primary-foreground! rail:min-h-20 short:h-full short:min-h-0">
+            <TabsTrigger key={v} value={v} className="h-auto min-h-16 flex-col justify-center! gap-0.5 px-1 py-1.5 whitespace-normal text-muted-foreground after:hidden data-active:bg-secondary! data-active:text-foreground! data-active:shadow-none! data-active:[&_svg]:text-brand rail:min-h-20 short:h-full short:min-h-0">
               <Icon className="size-5!" aria-hidden />
               <span className="text-base leading-tight font-semibold">{name}</span>
               <span className="text-xs leading-tight tabular-nums">{note}</span>

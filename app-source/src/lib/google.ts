@@ -1,5 +1,5 @@
 // Google sign-in, and reading and ticking the "Orders" tab through the Sheets API. No screens in here.
-import { GOOGLE_CLIENT_ID } from '@/config'
+import { GOOGLE_CLIENT_ID, PICKUP_DAY, TIME_ZONE } from '@/config'
 
 export type Row = {
   row: number
@@ -142,7 +142,7 @@ function goToGoogle(options: Record<string, string>) { // leaves this page, and 
     client_id: GOOGLE_CLIENT_ID, redirect_uri: home, response_type: 'token', scope: SCOPE, state, ...options,
   }))
 }
-function chooseSheet(otherAccount: boolean) {
+export function chooseSheet(otherAccount: boolean) {
   // If Google shows an error after the choice, the choice may still have counted, so the next try skips the choosing.
   save('tried', sheetId)
   goToGoogle({ prompt: otherAccount ? 'consent select_account' : 'consent', trigger_onepick: 'true', file_ids: sheetId! })
@@ -155,15 +155,16 @@ let signedInAgain = () => {}
 export const onSignedIn = (fn: () => void) => { signedInAgain = fn }
 
 // Close to the end of the hour, with nobody using the screen, a trip to Google and back keeps a counter tablet signed in.
+// That stops once pickup day is over, so a forgotten screen locks itself.
+const pickupDayOver = () => new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()) > PICKUP_DAY
 let silentFailed = false
 export function renewQuietly() {
-  if (silentFailed || !chosen() || !token || token.until - Date.now() > 120000) return
+  if (silentFailed || pickupDayOver() || !chosen() || !token || token.until - Date.now() > 120000) return
   goToGoogle({ prompt: 'none', ...(session.email && { login_hint: session.email }) })
 }
 
 export function signIn(auto = false) {
-  const other = session.gate?.kind === 'choose'
-  if (other || (!chosen() && load('tried') !== sheetId)) { chooseSheet(other); return }
+  if (session.gate?.kind === 'choose' || (!chosen() && load('tried') !== sheetId)) { chooseSheet(false); return }
   // From here Google's window must open straight from a tap, or phones block it.
   const oauth = window.google?.accounts?.oauth2
   const problem = (text: string) => {
@@ -187,11 +188,12 @@ export function signIn(auto = false) {
   })
   asking = true
   // Naming the account lets Google skip its account list, so a repeat sign-in opens and closes by itself.
-  client.requestAccessToken({ prompt: '', ...(session.email && { login_hint: session.email }) })
+  client.requestAccessToken({ prompt: chosen() ? '' : 'select_account', ...(session.email && { login_hint: session.email }) })
 }
-const SIGNED_IN_KEYS = ['token', 'email', 'chosen', 'tried']
 export function signOut() {
-  SIGNED_IN_KEYS.forEach((key) => save(key, null))
+  for (const key of ['token', 'email', 'chosen']) save(key, null)
+  // Someone who picked the sheet before doesn't have to again. Google asks which account, and a new person gets asked to pick it.
+  save('tried', sheetId)
   location.reload()
 }
 
@@ -268,12 +270,10 @@ export async function saveTicks(changes: Change[]) {
 export function start() {
   if (handingOver) return false
   readToken()
-  let answered = false
   if (isAnswer) {
     const r = new URLSearchParams(hash)
     history.replaceState(null, '', here + (sheetId ? '#' + sheetId : ''))
     if (r.get('state') === load('state', true)) {
-      answered = true
       const value = r.get('access_token')
       silentFailed = !value
       if (value) { save('tried', null); keepToken(value, Number(r.get('expires_in'))) }
@@ -281,7 +281,8 @@ export function start() {
     save('state', null, true)
   }
   // Opened again after the hour is up: Google can usually renew the sign-in without showing anything.
-  if (chosen() && !valid() && !answered && !offered) {
+  // Straight after any answer from Google it never asks again by itself, or a refusal would go round in circles.
+  if (chosen() && !valid() && !isAnswer && !offered) {
     goToGoogle({ prompt: 'none', ...(session.email && { login_hint: session.email }) })
     return false
   }

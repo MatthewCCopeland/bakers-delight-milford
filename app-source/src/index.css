@@ -5,6 +5,8 @@
 
 /* Dark follows the phone's own setting. */
 @custom-variant dark (@media (prefers-color-scheme: dark));
+/* The colours are shadcn's neutral set. --brand is Bakers Delight's red, used only to mark the tab you are on. */
+
 /* Tabs sit in a rail on the left when there is width to spare, and along the bottom otherwise. */
 @custom-variant rail {
   @media (min-width: 768px) or ((orientation: landscape) and (max-height: 500px)) {
@@ -22,7 +24,6 @@
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', sans-serif;
     --color-brand: var(--brand);
-    --color-link: var(--link);
     --color-done: var(--done);
     --color-done-soft: var(--done-soft);
     --color-warn: var(--warn);
@@ -57,56 +58,55 @@
 :root {
   color-scheme: light dark;
   --radius: 0.75rem;
-  --background: #f7f0ea;
-  --foreground: #2b1518;
-  --card: #ffffff;
-  --popover: #ffffff;
-  --primary: #96112f;
-  --secondary: #f0e4db;
-  --muted: #f0e4db;
-  --accent: #f0e4db;
-  --border: #e6d8ce;
-  --input: #a08a86;
-  --ring: #96112f;
-  --destructive: #b3261e;
-  --primary-foreground: #ffffff;
-  --card-foreground: #2b1518;
-  --popover-foreground: #2b1518;
-  --secondary-foreground: #2b1518;
-  --muted-foreground: #6d5557;
-  --accent-foreground: #2b1518;
-  --brand: #96112f;
-  --link: #96112f;
+  --background: oklch(0.985 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.955 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.955 0 0);
+  --muted-foreground: oklch(0.47 0 0);
+  --accent: oklch(0.955 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.505 0.213 27.518);
+  --border: oklch(0.905 0 0);
+  --input: oklch(0.65 0 0);
+  --ring: oklch(0.55 0 0);
+  --brand: #872434;
   --done: #1f6b3a;
-  --done-soft: #dff0e3;
-  --warn: #ffe08a;
-  --warn-foreground: #3d2c00;
+  --done-soft: #e2f3e8;
+  --warn: #fdebb0;
+  --warn-foreground: #4a3500;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #1b1113;
-    --foreground: #f7ece6;
-    --card: #2a1b1e;
-    --popover: #38262a;
-    --primary: #c22a4b;
-    --secondary: #3b282b;
-    --muted: #3b282b;
-    --accent: #3b282b;
-    --border: #46302f;
-    --input: #927472;
-    --ring: #ff9fb0;
-    --destructive: #ff8a80;
-    --primary-foreground: #ffffff;
-    --card-foreground: #f7ece6;
-    --popover-foreground: #f7ece6;
-    --secondary-foreground: #f7ece6;
-    --muted-foreground: #c4adab;
-    --accent-foreground: #f7ece6;
-    --link: #ff9fb0;
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.24 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.922 0 0);
+    --primary-foreground: oklch(0.205 0 0);
+    --secondary: oklch(0.29 0 0);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.72 0 0);
+    --accent: oklch(0.32 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(0.32 0 0);
+    --input: oklch(0.55 0 0);
+    --ring: oklch(0.65 0 0);
+    --brand: #ef9aa8;
     --done: #8fd6a5;
     --done-soft: #1d3a28;
-    --warn: #5c4710;
+    --warn: #4f3e10;
     --warn-foreground: #ffeec2;
   }
 }
