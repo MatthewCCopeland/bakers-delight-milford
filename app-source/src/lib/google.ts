@@ -26,6 +26,7 @@ export type Change = { row: number; key: string; field: Field; value: Value; at?
 /** What stands between this person and the orders, if anything. */
 export type Gate =
   | { kind: 'first'; problem?: string } // never signed in here: show the intro
+  | { kind: 'stuck'; problem?: string } // came back from Google without the sheet
   | { kind: 'renew'; problem?: string } // the hour is up
   | { kind: 'choose' } // signed in, but Google won't open the sheet for this account
   | { kind: 'no-link' }
@@ -92,7 +93,7 @@ const offered = SHEET_ID.test(hash) && remembered && remembered !== hash ? hash 
 const sheetId = SHEET_ID.test(hash) && !offered ? hash : remembered
 if (sheetId && !remembered) save('sheet', sheetId)
 export function answerOtherSheet(open: boolean) {
-  if (open) for (const key of ['token', 'chosen', 'tried']) save(key, null)
+  if (open) for (const key of ['token', 'chosen', 'tried', 'went']) save(key, null)
   if (open) save('sheet', offered)
   history.replaceState(null, '', here + '#' + (open ? offered : remembered))
   location.reload()
@@ -121,10 +122,13 @@ const valid = () => !!token && token.until > Date.now()
 /** The order sheet itself. The ID only ever comes from the link or this device, never from the code. */
 export const sheetLink = sheetId ? `https://docs.google.com/spreadsheets/d/${sheetId}/edit` : ''
 const chosen = () => !!sheetId && load('chosen') === sheetId
+/** What to show someone without a pass from Google. */
+const noPass = () => (chosen() ? 'renew' : load('went') === sheetId ? 'stuck' : 'first')
 function keepToken(value: string, seconds: number) {
   token = { value, until: Date.now() + (seconds - 60) * 1000 }
   save('token', JSON.stringify(token))
   save('chosen', sheetId)
+  save('went', null)
   update({ gate: null, signedIn: true })
   void rememberEmail(value)
 }
@@ -139,7 +143,7 @@ function expire() {
   token = null
   save('token', null)
   const problem = session.gate && 'problem' in session.gate ? session.gate.problem : undefined
-  update({ gate: { kind: chosen() ? 'renew' : 'first', problem }, signedIn: false })
+  update({ gate: { kind: noPass(), problem }, signedIn: false })
 }
 
 // ---- signing in ----
@@ -151,10 +155,12 @@ function goToGoogle(options: Record<string, string>) { // leaves this page, and 
     client_id: GOOGLE_CLIENT_ID, redirect_uri: home, response_type: 'token', scope: SCOPE, state, ...options,
   }))
 }
-export function chooseSheet(otherAccount: boolean) {
+export function chooseSheet() {
+  save('went', sheetId) // until Google gives a pass, so opening the link again also explains an empty list
   // If Google shows an error after the choice, the choice may still have counted, so the next try skips the choosing.
   save('tried', sheetId)
-  goToGoogle({ prompt: otherAccount ? 'consent select_account' : 'consent', trigger_onepick: 'true', file_ids: sheetId! })
+  // Always asks which account, because Google shows an empty list for one that can't open the sheet.
+  goToGoogle({ prompt: 'consent select_account', trigger_onepick: 'true', file_ids: sheetId! })
 }
 let client: TokenClient | null = null
 let asking = false
@@ -173,13 +179,13 @@ export function renewQuietly() {
 }
 
 export function signIn(auto = false) {
-  if (session.gate?.kind === 'choose' || (!chosen() && load('tried') !== sheetId)) { chooseSheet(false); return }
+  if (session.gate?.kind === 'choose' || (!chosen() && load('tried') !== sheetId)) { chooseSheet(); return }
   // From here Google's window must open straight from a tap, or phones block it.
   const oauth = window.google?.accounts?.oauth2
   const problem = (text: string) => {
     asking = false
     autoFailed = true
-    if (!valid()) update({ gate: { kind: chosen() ? 'renew' : 'first', problem: text } })
+    if (!valid()) update({ gate: { kind: noPass(), problem: text } })
   }
   if (!oauth) { if (!auto) problem('Google sign-in is still loading. Try again in a moment.'); return }
   client ??= oauth.initTokenClient({
@@ -438,6 +444,8 @@ export function start() {
     return false
   }
   if (valid()) update({ signedIn: true })
+  // Going back from Google can bring this page back exactly as it was left.
+  addEventListener('pageshow', (e) => { if (e.persisted && !valid()) expire() })
   addEventListener('storage', (e) => {
     if (e.key === 'token' && e.newValue) readToken() // signed in again in another tab
     // Signed out in another tab: 'chosen' only goes when someone signs out or loses access. Start again with nothing on screen.

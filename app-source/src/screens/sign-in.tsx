@@ -1,12 +1,13 @@
 import { CircleAlertIcon, FileSpreadsheetIcon, ListChecksIcon, ShieldCheckIcon, UserRoundIcon } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
-import { answerOtherSheet, chooseSheet, signIn, type Gate } from '@/lib/google'
+import { answerOtherSheet, chooseSheet, sheetLink, signIn, type Gate } from '@/lib/google'
+import { cn } from '@/lib/utils'
 
 const STEPS = [
-  { icon: UserRoundIcon, title: 'Choose your Google account', text: 'Use the one the order sheet was shared with.' },
+  { icon: UserRoundIcon, title: 'Choose your Google account', text: 'It has to be the one the order sheet was shared with. Not sure which? Ask whoever sent you the link.' },
   { icon: ShieldCheckIcon, title: 'Allow access', text: `Google calls this app ${location.host}. Tap Continue.` },
   { icon: FileSpreadsheetIcon, title: 'Pick the Bakers Delight sheet', text: 'Tap the sheet, then confirm. You only do this once.' },
   { icon: ListChecksIcon, title: 'Start on the orders', text: 'You come straight back here, ready to tick.' },
@@ -65,7 +66,8 @@ export function Intro({ problem }: { problem?: string }) {
 export function Gatekeeper({ gate }: { gate: Exclude<Gate, { kind: 'first' }> }) {
   const say = {
     renew: { title: 'Quick sign-in needed', text: 'Google asks about once an hour, and orders are hidden until then. Ticks you’ve already made are kept.', button: 'Carry on' },
-    choose: { title: 'Pick the order sheet', text: 'You’re signed in. Now tap the Bakers Delight sheet on Google’s next screen and confirm. If it isn’t listed, ask for the sheet to be shared with this Google account.', button: 'Pick the sheet' },
+    choose: { title: 'Pick the order sheet', text: 'You’re signed in. Now choose the account the sheet was shared with, tap the Bakers Delight sheet and confirm. An empty list usually means it’s the wrong account.', button: 'Pick the sheet' },
+    stuck: { title: 'Was Google’s list empty?', text: 'That usually means it was a different Google account. Choose the one the order sheet was shared with. To see which one that is, open the sheet: if Google says you need access, it’s the wrong account.', button: 'Choose another account' },
     'no-link': { title: 'Open the full link', text: 'Use the whole link you were sent, so this app knows which order sheet to open.', button: '' },
     'other-sheet': { title: 'This link opens a different order sheet', text: 'This phone already uses another one. Only switch if whoever runs the orders sent you this link.', button: '' },
     setup: { title: 'Setup isn’t finished', text: 'The Google Sheets API is not switched on for this app.', button: '' },
@@ -85,8 +87,9 @@ export function Gatekeeper({ gate }: { gate: Exclude<Gate, { kind: 'first' }> })
       {say.button && (
         <CardFooter className="flex-col items-stretch gap-2">
           {'problem' in gate && <Problem text={gate.problem} />}
-          <Button id="sign-in" data-no-renew className="h-11" onClick={() => signIn()}>{say.button}</Button>
-          {gate.kind === 'choose' && <Button data-no-renew variant="ghost" className="h-11" onClick={() => chooseSheet(true)}>Use another account</Button>}
+          <Button id="sign-in" data-no-renew className="h-11" onClick={() => (gate.kind === 'stuck' ? chooseSheet() : signIn())}>{say.button}</Button>
+          {(gate.kind === 'choose' || gate.kind === 'stuck') && <a href={sheetLink} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: 'outline' }), 'h-11')}>Open the sheet to check</a>}
+          {gate.kind === 'stuck' && <Button data-no-renew variant="ghost" className="h-11" onClick={() => signIn()}>I did pick the sheet</Button>}
         </CardFooter>
       )}
     </Card>
