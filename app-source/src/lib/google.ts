@@ -444,8 +444,8 @@ export function start() {
     return false
   }
   if (valid()) update({ signedIn: true })
-  // Going back from Google can bring this page back exactly as it was left.
-  addEventListener('pageshow', (e) => { if (e.persisted && !valid()) expire() })
+  // Going back from Google can bring this page back exactly as it was left, even after a sign-out in another tab. Start fresh.
+  addEventListener('pageshow', (e) => { if (e.persisted) location.reload() })
   addEventListener('storage', (e) => {
     if (e.key === 'token' && e.newValue) readToken() // signed in again in another tab
     // Signed out in another tab: 'chosen' only goes when someone signs out or loses access. Start again with nothing on screen.
