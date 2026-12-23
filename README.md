@@ -10,3 +10,8 @@ The sheet's ID is not here either: it is the part after `#` in the link given to
 
 `about.html` and `privacy.html` are the home page and privacy policy that Google's sign-in setup asks for. Keep the policy
 true when the app changes. `config.js` also chooses how people sign in; see the top of `sheets.js`.
+
+## The shadcn/ui version
+
+`app-source/` is the React, Tailwind and shadcn/ui source. `app-source/publish.sh next` builds it into `next/`, to try beside the live version.
+Everything on main is public, including `app-source/`, so keep orders, sheet links and test data out of it.
