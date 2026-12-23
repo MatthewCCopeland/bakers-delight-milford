@@ -146,7 +146,7 @@ let lastTouch = Date.now()
 let onFailed = () => {}
 export const whenSaveFails = (fn: () => void) => { onFailed = fn }
 /** The time at the bakery, written like the pickup times in the sheet: 9:42 am. */
-const timeNow = () => new Date().toLocaleTimeString('en-NZ', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, ' ')
+const timeNow = () => new Date().toLocaleTimeString('en-NZ', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, ' ').toLowerCase() // iPhones say PM
 
 /** `value` can also work out what each row goes back to, for Undo. A pickup time then goes back too. */
 export function tick(items: Row[], field: Field, value: Value | ((row: Row) => Value)) {
