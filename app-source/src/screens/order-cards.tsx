@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon, PhoneIcon, TriangleAlertIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, PencilIcon, PhoneIcon, TriangleAlertIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -51,14 +51,14 @@ const Call = ({ phone }: { phone: string }) => phone
   ? <a className={cn(buttonVariants({ variant: 'outline' }), 'h-11')} href={'tel:' + phone.replace(/[^\d+]/g, '')}><PhoneIcon />Call {phone}</a>
   : null
 
-export function PackCard({ order, leaving, act }: { order: Order; leaving: boolean; act: Act }) {
+export function PackCard({ order, leaving, act, edit }: { order: Order; leaving: boolean; act: Act; edit: () => void }) {
   return (
     <Card data-order={order.customer} data-flip={order.k} className="gap-0 py-0">
       <CardHeader className="min-h-14 items-center content-center">
         <CardTitle className="wrap-anywhere"><h3>{order.customer}</h3></CardTitle>
-        <CardAction className="row-span-1 flex items-center gap-2 self-center">
+        <CardAction className="row-span-1 -mr-3 flex items-center gap-2 self-center">
           {order.gone ? <Done>Picked up</Done> : !order.left.length && <Done>Packed</Done>}
-          {leaving && <Ring />}
+          {leaving ? <span className="grid size-11 place-items-center"><Ring /></span> : <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={'Edit ' + order.customer} onClick={edit}><PencilIcon /></Button>}
         </CardAction>
       </CardHeader>
       <CardContent className="px-0">{order.items.map((r) => <ItemRow key={r.row} row={r} order={order} act={act} />)}</CardContent>
@@ -95,16 +95,16 @@ function Payment({ order, act }: { order: Order; act: Act }) {
 }
 
 /** Everything needed to hand an order over, with nothing to open. A packed and paid order looks quiet. */
-export function PickupCard({ order, leaving, act }: { order: Order; leaving: boolean; act: Act }) {
+export function PickupCard({ order, leaving, act, edit }: { order: Order; leaving: boolean; act: Act; edit: () => void }) {
   const left = order.left.length
   const part = order.items.some((x) => x.picked)
   return (
     <Card data-order={order.customer} data-flip={order.k} className="gap-0 py-0">
       <CardHeader className="gap-0 py-1.5">
         <CardTitle className="flex min-h-11 items-center wrap-anywhere"><h3>{order.customer}</h3></CardTitle>
-        <CardAction className="row-span-1 flex min-h-11 items-center gap-2">
+        <CardAction className="row-span-1 -mr-3 flex min-h-11 items-center gap-2">
           {!order.gone && left > 0 && <Badge variant="destructive">{left} not packed</Badge>}
-          {leaving && <Ring />}
+          {leaving ? <span className="grid size-11 place-items-center"><Ring /></span> : <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={'Edit ' + order.customer} onClick={edit}><PencilIcon /></Button>}
         </CardAction>
         {order.phone && <a className="col-span-full -mt-3.5 -mb-2 flex h-11 w-fit items-center gap-1.5 text-muted-foreground" aria-label={'Call ' + order.phone} href={'tel:' + order.phone.replace(/[^\d+]/g, '')}><PhoneIcon className="size-3.5" aria-hidden />{order.phone}</a>}
       </CardHeader>
