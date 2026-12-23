@@ -10,8 +10,11 @@ const fromLink = location.hash.slice(1);
 if (/^[\w-]{25,}$/.test(fromLink)) store(localStorage, 'sheet', fromLink);
 const sheetId = /^[\w-]{25,}$/.test(fromLink) ? fromLink : store(localStorage, 'sheet');
 
-let token = null, waiting = [], client = null;
-try { token = JSON.parse(store(sessionStorage, 'token')); } catch (_) {}
+// Google's pass lasts an hour. It is kept on this device so closing or reloading the page doesn't mean signing in again.
+let token = null, waiting = [], client = null, asking = false, autoFailed = false;
+const readToken = () => { try { token = JSON.parse(store(localStorage, 'token')) || token; } catch (_) {} };
+readToken();
+addEventListener('storage', e => { if (e.key === 'token' && e.newValue) readToken(); }); // signed in again in another tab
 const valid = () => token && token.until > Date.now();
 
 const gate = document.createElement('div');
@@ -24,33 +27,53 @@ document.querySelector('.find').after(gate);
 const out = document.createElement('button');
 out.id = 'out'; out.textContent = 'Sign out on this device'; out.hidden = true;
 document.getElementById('foot').after(out);
-out.addEventListener('click', () => { store(sessionStorage, 'token', null); location.reload(); });
+out.addEventListener('click', () => { store(localStorage, 'token', null); store(localStorage, 'email', null); location.reload(); });
+const showOut = () => { const email = store(localStorage, 'email'); out.textContent = 'Sign out on this device' + (email ? ' (' + email + ')' : ''); out.hidden = false; };
 
 let pick = false; // ask Google to show the account list
-function ask(text, choose, noButton) {
+function ask(text, choose, noButton, label) {
   pick = !!choose;
   gate.querySelector('p').textContent = text;
-  gate.querySelector('button').textContent = choose ? 'Use another account' : 'Sign in with Google';
+  gate.querySelector('button').textContent = label || (choose ? 'Use another account' : 'Sign in with Google');
   gate.querySelector('button').hidden = !!noButton;
   gate.hidden = false;
 }
-gate.querySelector('button').addEventListener('click', () => {
-  // This must open Google's window straight from the tap, or phones block it.
-  if (!window.google || !google.accounts) { ask('Google sign-in is still loading. Try again in a moment.'); return; }
+function signIn(auto) {
+  // This must open Google's window straight from a tap, or phones block it.
+  if (!window.google || !google.accounts) { if (!auto) ask('Google sign-in is still loading. Try again in a moment.'); return; }
+  const problem = text => { asking = false; autoFailed = true; if (!valid()) ask(text); };
   client = client || google.accounts.oauth2.initTokenClient({
-    client_id: window.GOOGLE_CLIENT_ID, scope: SCOPE,
+    client_id: window.GOOGLE_CLIENT_ID, scope: 'email ' + SCOPE,
     callback: r => {
-      if (r.error || !google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) { ask('Google needs you to tick the Google Sheets box, so this page can show and tick orders.'); return; }
+      if (r.error || !google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) { problem('Google needs you to tick the Google Sheets box, so this page can show and tick orders.'); return; }
+      asking = autoFailed = false;
       token = { value: r.access_token, until: Date.now() + (r.expires_in - 60) * 1000 };
-      store(sessionStorage, 'token', JSON.stringify(token));
-      gate.hidden = true; out.hidden = false;
+      store(localStorage, 'token', JSON.stringify(token));
+      gate.hidden = true; showOut(); remember(token.value);
       waiting.splice(0).forEach(go => go());
       document.dispatchEvent(new Event('visibilitychange')); // load the list now
     },
-    error_callback: e => ask(e.type === 'popup_failed_to_open' ? 'Your browser blocked the Google window. Allow pop-ups for this page, then try again.' : 'Sign-in was closed before it finished. If Google said access is blocked, ask whoever runs the order list to add your email address as a test user.'),
+    error_callback: e => problem(e.type === 'popup_failed_to_open' ? 'Your browser blocked the Google window. Allow pop-ups for this page, then try again.' : 'Sign-in was closed before it finished. If Google said access is blocked, ask whoever runs the order list to add your email address as a test user.'),
   });
-  client.requestAccessToken({ prompt: pick ? 'select_account' : '' });
-});
+  const email = store(localStorage, 'email');
+  asking = true;
+  // Naming the account lets Google skip its account list, so a repeat sign-in opens and closes by itself.
+  client.requestAccessToken(pick ? { prompt: 'select_account' } : { prompt: '', ...(email && { login_hint: email }) });
+}
+gate.querySelector('button').addEventListener('click', () => signIn(false));
+// Once someone has signed in here, any button they tap in the last five minutes of the hour, or after it, also renews the sign-in.
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || b === out || gate.contains(b) || asking || autoFailed || pick || !sheetId || !store(localStorage, 'email')) return;
+  if (!token || token.until - Date.now() < 300000) signIn(true);
+}, true);
+async function remember(value) {
+  try {
+    const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + value } });
+    const email = res.ok && (await res.json()).email;
+    if (email && token && token.value === value) { store(localStorage, 'email', email); showOut(); }
+  } catch (_) {} // only means Google may ask which account next time
+}
 
 async function api(path, body) {
   if (!valid()) throw new Error('SIGN_IN');
@@ -72,8 +95,9 @@ async function api(path, body) {
   } finally { clearTimeout(timer); }
 }
 function expire() {
-  token = null; store(sessionStorage, 'token', null);
-  ask('Sign in with the Google account the order list was shared with.');
+  token = null; store(localStorage, 'token', null);
+  if (store(localStorage, 'email')) ask('Google needs a quick sign-in every hour. Any ticks you make are kept and saved after it.', false, false, 'Carry on');
+  else ask('Sign in with the Google account the order list was shared with.');
 }
 const rowKey = c => JSON.stringify([0, 1, 2, 3, 4, 7].map(i => c[i].trim()));
 async function read() {
@@ -105,7 +129,7 @@ window.sheetBackend = {
   getOrders: async () => {
     if (!sheetId) { ask('Open the full link you were sent, so this page knows which list to show.', false, true); throw new Error('SIGN_IN'); }
     if (!valid()) { expire(); throw new Error('SIGN_IN'); }
-    out.hidden = false;
+    showOut();
     return read();
   },
   // A tick made after the hourly sign-in runs out waits, stays on screen, and saves once they sign in again.

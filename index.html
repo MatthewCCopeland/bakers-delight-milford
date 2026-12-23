@@ -2,9 +2,12 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src https://sheets.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src https://sheets.googleapis.com https://www.googleapis.com/oauth2/v3/userinfo https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="Orders">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
 <title>Bakers Delight Milford</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
@@ -84,7 +87,7 @@ header .in{margin:0;padding-right:0}header p{display:none}h1{font-size:18px;whit
 <div id="undo" role="status" hidden><span id="undo-text"></span><button id="undo-go">Undo</button></div>
 <nav><div class="in" id="tabs"></div></nav>
 <script src="config.js?v=861af969"></script>
-<script src="sheets.js?v=6110304f"></script>
+<script src="sheets.js?v=f3af429e"></script>
 <script src="app.js?v=4591d438"></script>
 <script src="https://accounts.google.com/gsi/client" async></script>
 </body>
