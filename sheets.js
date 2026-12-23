@@ -47,7 +47,7 @@ gate.querySelector('button').addEventListener('click', () => {
       waiting.splice(0).forEach(go => go());
       document.dispatchEvent(new Event('visibilitychange')); // load the list now
     },
-    error_callback: e => ask(e.type === 'popup_failed_to_open' ? 'Your browser blocked the Google window. Allow pop-ups for this page, then try again.' : 'Sign-in was closed before it finished.'),
+    error_callback: e => ask(e.type === 'popup_failed_to_open' ? 'Your browser blocked the Google window. Allow pop-ups for this page, then try again.' : 'Sign-in was closed before it finished. If Google said access is blocked, ask whoever runs the order list to add your email address as a test user.'),
   });
   client.requestAccessToken({ prompt: pick ? 'select_account' : '' });
 });
