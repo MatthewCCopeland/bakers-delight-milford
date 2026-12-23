@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Item, ItemContent, ItemMedia } from '@/components/ui/item'
 import type { Field, Row, Value } from '@/lib/google'
-import { plural, units, type Order, type Total } from '@/lib/orders'
+import { plural, type Order, type Total } from '@/lib/orders'
 import { cn } from '@/lib/utils'
 
 /** Ticks rows of one order. `said` is what the Undo message shows. */
@@ -15,6 +15,8 @@ export type Act = (order: Order, rows: Row[], field: Field, value: Value, said?:
 
 const Done = ({ children }: { children: string }) => <Badge variant="secondary"><CheckIcon />{children}</Badge>
 const Todo = ({ children }: { children: string }) => <Badge variant="outline">{children}</Badge>
+
+const Check = ({ text }: { text: string }) => <Badge variant="destructive" className="h-auto justify-start text-left whitespace-normal"><TriangleAlertIcon aria-hidden />Check: {text}</Badge>
 
 /** Fills once around while a finished order waits, so there is time to untick a mistake. Then the order moves on. */
 const Ring = () => (
@@ -39,7 +41,7 @@ function ItemRow({ row, order, act, label, handover }: { row: Row; order: Order;
       <ItemContent className="min-w-0 leading-snug wrap-anywhere">
         <span className={cn(done && !handover && 'text-muted-foreground line-through')}>{label ?? row.item}</span>
         {row.notes && <strong className="font-medium">{row.notes}</strong>}
-        {row.check && <Badge variant="destructive" className="h-auto justify-start text-left whitespace-normal"><TriangleAlertIcon aria-hidden />Check: {row.check}</Badge>}
+        {row.check && <Check text={row.check} />}
       </ItemContent>
     </Item>
   )
@@ -55,8 +57,8 @@ export function PackCard({ order, leaving, act }: { order: Order; leaving: boole
       <CardHeader className="min-h-14 items-center content-center">
         <CardTitle className="wrap-anywhere"><h3>{order.customer}</h3></CardTitle>
         <CardAction className="row-span-1 flex items-center gap-2 self-center">
-          {leaving && <Ring />}
           {order.gone ? <Done>Picked up</Done> : !order.left.length && <Done>Packed</Done>}
+          {leaving && <Ring />}
         </CardAction>
       </CardHeader>
       <CardContent className="px-0">{order.items.map((r) => <ItemRow key={r.row} row={r} order={order} act={act} />)}</CardContent>
@@ -65,21 +67,13 @@ export function PackCard({ order, leaving, act }: { order: Order; leaving: boole
   )
 }
 
-function Payment({ paid }: { paid: string }) {
-  if (paid === 'Paid') return <Done>Paid</Done>
-  if (paid === 'Unpaid') return <Badge variant="destructive">Unpaid</Badge>
-  return <Badge variant="outline" className="h-auto max-w-full whitespace-normal">{paid ? 'Payment: ' + paid : 'Payment not recorded'}</Badge>
-}
-
 /** The part of a folding card that is always on screen. */
-function FoldTrigger({ title, note, when, extra, children }: { title: string; note: string; when?: string; extra?: React.ReactNode; children: React.ReactNode }) {
+function FoldTrigger({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
   return (
     <CollapsibleTrigger render={<Button variant="ghost" className="group/trigger h-auto min-h-14 w-full gap-2 rounded-none px-4 py-2 text-left whitespace-normal" />}>
       <span className="min-w-0 flex-1">
         <span className="block text-base leading-snug wrap-anywhere">{title}</span>
         <span className="block font-normal text-muted-foreground">{note}</span>
-        {when && <span className="block font-normal text-muted-foreground">{when}</span>}
-        {extra && <span className="mt-1 flex">{extra}</span>}
       </span>
       {children}
       <ChevronDownIcon className="text-muted-foreground transition-transform group-data-panel-open/trigger:rotate-180" aria-hidden />
@@ -87,32 +81,56 @@ function FoldTrigger({ title, note, when, extra, children }: { title: string; no
   )
 }
 
-export function PickupCard({ order, leaving, act, open, setOpen }: { order: Order; leaving: boolean; act: Act; open: boolean; setOpen: (open: boolean) => void }) {
+/** Shows the payment and changes it with one tap. Only what still needs doing stands out. */
+function Payment({ order, act }: { order: Order; act: Act }) {
+  const { paid, customer } = order
+  if (paid === null) return null
+  const to = paid === 'Paid' ? 'Unpaid' : 'Paid'
+  return (
+    <Button variant={paid === 'Paid' ? 'ghost' : paid === 'Unpaid' ? 'destructive' : 'outline'} className="h-auto min-h-11 max-w-1/2 whitespace-normal" title={'Mark as ' + to.toLowerCase()}
+      onClick={() => act(order, order.items, 'paid', to, customer + ' is marked ' + to.toLowerCase())}>
+      {paid === 'Paid' && <CheckIcon className="text-muted-foreground" />}{paid || 'Payment not recorded'}
+    </Button>
+  )
+}
+
+/** Everything needed to hand an order over, with nothing to open. A packed and paid order looks quiet. */
+export function PickupCard({ order, leaving, act }: { order: Order; leaving: boolean; act: Act }) {
   const left = order.left.length
   const part = order.items.some((x) => x.picked)
   return (
     <Card data-order={order.customer} data-flip={order.k} className="gap-0 py-0">
-      <Collapsible open={open} onOpenChange={setOpen}>
-        <FoldTrigger title={order.customer} note={plural(units(order.items), 'item') + (order.phone && ', ' + order.phone)}
-          when={order.gone && order.pickedAt ? 'Picked up at ' + order.pickedAt : ''} extra={order.paid !== null && <Payment paid={order.paid} />}>
+      <CardHeader className="gap-0 py-1.5">
+        <CardTitle className="flex min-h-11 items-center wrap-anywhere"><h3>{order.customer}</h3></CardTitle>
+        <CardAction className="row-span-1 flex min-h-11 items-center gap-2">
+          {!order.gone && left > 0 && <Badge variant="destructive">{left} not packed</Badge>}
           {leaving && <Ring />}
-          {order.gone ? <Done>Picked up</Done> : left ? <Todo>{left + ' not packed'}</Todo> : <Done>Ready</Done>}
-        </FoldTrigger>
-        <CollapsibleContent>
-          {order.items.map((r) => <ItemRow key={r.row} row={r} order={order} act={act} handover />)}
-          <CardFooter className="grid gap-2">
-            {order.gone
-              ? <Button variant="outline" className="h-11" onClick={() => act(order, order.items, 'picked', false, order.customer + ' is back in Waiting')}>Not picked up yet</Button>
-              : <Button variant={left ? 'outline' : 'default'} className="h-11" onClick={() => act(order, order.items.filter((x) => !x.picked), 'picked', true, order.customer + ' picked up' + (order.paid === 'Unpaid' ? ', still unpaid' : ''))}>
-                  {left ? 'Picked up without ' + plural(left, 'item') : part ? 'Rest picked up' : 'Picked up'}
-                </Button>}
-            {order.paid !== null && (order.paid === 'Paid'
-              ? <Button variant="outline" className="h-11" onClick={() => act(order, order.items, 'paid', 'Unpaid', order.customer + ' is marked unpaid')}>Mark as unpaid</Button>
-              : <Button variant="outline" className="h-11" onClick={() => act(order, order.items, 'paid', 'Paid', order.customer + ' is marked paid')}>Mark as paid</Button>)}
-            <Call phone={order.phone} />
-          </CardFooter>
-        </CollapsibleContent>
-      </Collapsible>
+        </CardAction>
+        {order.phone && <a className="col-span-full -mt-3.5 -mb-2 flex h-11 w-fit items-center gap-1.5 text-muted-foreground" aria-label={'Call ' + order.phone} href={'tel:' + order.phone.replace(/[^\d+]/g, '')}><PhoneIcon className="size-3.5" aria-hidden />{order.phone}</a>}
+      </CardHeader>
+      {/* Tick boxes only while something still has to be packed. */}
+      <CardContent className={left && !order.gone ? 'px-0' : 'border-t py-2.5'}>
+        {left && !order.gone ? order.items.map((r) => <ItemRow key={r.row} row={r} order={order} act={act} handover />) : (
+          <ul className="grid gap-1.5 text-base leading-snug">
+            {order.items.map((r) => (
+              <li key={r.row} className="flex gap-2.5">
+                <span className="min-w-6 text-right font-semibold tabular-nums">{r.qty}</span>
+                <span className="min-w-0 wrap-anywhere">{r.item}{r.notes && <strong className="block font-medium">{r.notes}</strong>}{r.check && <Check text={r.check} />}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+      <CardFooter className="flex-wrap gap-2 p-3">
+        {/* Once it is picked up, words take the button's place, so a double tap can't undo it. */}
+        {order.gone ? <span className="flex min-h-11 flex-1 items-center text-muted-foreground">{order.pickedAt ? 'Picked up at ' + order.pickedAt : 'Picked up'}</span> : (
+          <Button variant={left ? 'outline' : 'default'} className="h-auto min-h-11 flex-1 whitespace-normal" onClick={() => act(order, order.items.filter((x) => !x.picked), 'picked', true, order.customer + ' picked up' + (order.paid === 'Unpaid' ? ', still unpaid' : ''))}>
+            {left ? 'Picked up without ' + plural(left, 'item') : part ? 'Rest picked up' : 'Picked up'}
+          </Button>
+        )}
+        <Payment order={order} act={act} />
+        {order.gone && !leaving && <Button variant="outline" className="h-11 w-full" onClick={() => act(order, order.items, 'picked', false, order.customer + ' is back in Waiting')}>Not picked up yet</Button>}
+      </CardFooter>
     </Card>
   )
 }

@@ -40,7 +40,9 @@ export async function fly(card: Element | null, to: Element | null, icon: Elemen
     dot.animate([{ opacity: 0 }, { opacity: 1 }], shrink)
     // Different easing across and down bends the path into a curve.
     across.animate([{ transform: 'none' }, { transform: `translateX(${dx}px)` }], { ...move, easing: 'ease-out' })
-    await dot.animate([{ transform: 'none' }, { transform: `translateY(${dy}px) scale(0.6)` }], { ...move, easing: EASE_IN_OUT }).finished
+    const landing = dot.animate([{ transform: 'none' }, { transform: `translateY(${dy}px) scale(0.6)` }], { ...move, easing: EASE_IN_OUT })
+    // The page never depends on the browser reporting the end, which it may not do for a page in the background.
+    await Promise.race([landing.finished, new Promise((go) => setTimeout(go, delay + 1000))])
   } catch { /* cancelled, for example when the page is hidden */ } finally { layer.remove() }
 }
 

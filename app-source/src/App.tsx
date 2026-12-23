@@ -68,17 +68,14 @@ export default function App() {
   const [flying, setFlying] = useState<Place[]>([])
   const listRef = useRef<HTMLDivElement>(null)
   const touched = useRef(0)
-  const pressed = useRef(false)
+  const moved = useRef(0)
   const since = useRef(new Map<string, number>())
   const q = useDeferredValue(search.trim().toLowerCase())
 
   useEffect(() => {
     whenSaveFails(() => toast.dismiss(UNDO))
-    const touch = (e: Event) => {
-      touched.current = Date.now()
-      if (e.type !== 'scroll') pressed.current = e.type === 'pointerdown'
-    }
-    const events = ['pointerdown', 'pointerup', 'pointercancel', 'scroll']
+    const touch = () => { touched.current = Date.now() }
+    const events = ['pointerdown', 'pointerup', 'scroll']
     events.forEach((type) => addEventListener(type, touch, { passive: true }))
     return () => events.forEach((type) => removeEventListener(type, touch))
   }, [])
@@ -90,12 +87,12 @@ export default function App() {
     scrollTo(0, 0)
   }
   const act: Act = (order, rows, field, value, said) => {
+    if (Date.now() - moved.current < 300) return // the list was still closing up, so this tap was meant for another order
     const change = (to: Parameters<typeof tick>[2]) => {
       const settle = glide(listRef.current)
       touched.current = Date.now()
       flushSync(() => {
         setKeep((k) => new Set(k).add(order.k))
-        if (field === 'picked') setOpen('')
         tick(rows, field, to)
       })
       settle()
@@ -138,16 +135,15 @@ export default function App() {
       })
       flushSync(() => { setKeep((k) => new Set([...k].filter((x) => !due.some((o) => o.k === x)))); setFlying((f) => [...f, ...flights.map((x) => x.to)]) })
       settle()
-      // A tap that lands while the list closes up would hit the wrong order.
-      const list = listRef.current
-      if (list) { list.style.pointerEvents = 'none'; setTimeout(() => { list.style.pointerEvents = '' }, 300) }
+      moved.current = Date.now()
       flights.forEach(({ to, done }) => void done.then(() => {
         setFlying((f) => f.filter((_, n) => n !== f.indexOf(to)))
         highlight(place(to))
       }))
     }
-    // Never move the list under a finger that is still busy.
-    const timer = setInterval(() => { if (!pressed.current && Date.now() - touched.current > 500) release() }, 100)
+    // Not while someone is tapping or scrolling, so the list never moves under a finger. This goes by time alone: a phone
+    // doesn't always say when a finger is lifted, and waiting for that could hold an order here for good.
+    const timer = setInterval(() => { if (Date.now() - touched.current > 500) release() }, 100)
     return () => clearInterval(timer)
   })
 
@@ -260,7 +256,7 @@ export default function App() {
                   <TimeHeading time={time} orders={list} view={view} />
                   <div className={cn('grid items-start gap-4', list.length > 1 && '@lg:grid-cols-2', list.length > 2 && '@5xl:grid-cols-3')}>
                     {list.map((o) => view === 'pack' ? <PackCard key={o.k} order={o} leaving={leaving.includes(o)} act={act} />
-                      : <PickupCard key={o.k} order={o} leaving={leaving.includes(o)} act={act} open={open === o.k} setOpen={(on) => setOpen(on ? o.k : '')} />)}
+                      : <PickupCard key={o.k} order={o} leaving={leaving.includes(o)} act={act} />)}
                   </div>
                 </section>
               ))}

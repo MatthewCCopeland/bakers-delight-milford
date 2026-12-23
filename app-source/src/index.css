@@ -125,6 +125,7 @@
   * {
     @apply border-border outline-ring/50;
     }
+  html { touch-action: manipulation } /* quick taps tick things off, they never zoom */
   body {
     @apply bg-background text-foreground;
     }
