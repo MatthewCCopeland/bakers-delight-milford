@@ -1,4 +1,4 @@
-import { BanknoteIcon, CheckCheckIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, EllipsisVerticalIcon, PencilIcon, PhoneIcon, TriangleAlertIcon, Undo2Icon } from 'lucide-react'
+import { BanknoteIcon, CheckCheckIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, EllipsisVerticalIcon, PackageXIcon, PencilIcon, PhoneIcon, TriangleAlertIcon, Undo2Icon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
@@ -7,7 +7,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Item, ItemContent, ItemMedia } from '@/components/ui/item'
 import type { Row } from '@/lib/google'
-import { stageOf, STAGES, type Order, type Stage, type Total } from '@/lib/orders'
+import { short, stageOf, STAGES, type Order, type Stage, type Total } from '@/lib/orders'
 import { cn } from '@/lib/utils'
 import { Customer, Product } from '@/screens/marks'
 
@@ -20,6 +20,7 @@ export type Actions = {
   setPaid: (order: Order, paid: 'Paid' | 'Unpaid') => void
   moveBack: (order: Order) => void
   edit: (order: Order) => void
+  runOut: (order: Order) => void
 }
 
 const Done = ({ children }: { children: string }) => <Badge variant="secondary"><CheckIcon />{children}</Badge>
@@ -43,6 +44,7 @@ function ItemRow({ order, row, ticks }: { order: Order; row: Row; ticks?: Action
       <ItemMedia className="min-w-8 text-base font-semibold tabular-nums">{row.qty}</ItemMedia>
       <ItemContent className="min-w-0 leading-snug wrap-anywhere">
         <span className={cn(ticks && done && 'text-muted-foreground line-through')}>{row.item}</span>
+        {short(row) > 0 && <strong className="font-medium text-destructive">{short(row)} of {row.qty} missing</strong>}
         {row.notes && <strong className="font-medium">{row.notes}</strong>}
         {row.picked && !order.gone && <span className="text-sm text-muted-foreground">Already picked up</span>}
         {row.check && <Check text={row.check} />}
@@ -60,6 +62,7 @@ function More({ order, stage, leaving, can }: { order: Order; stage: Stage; leav
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-11" aria-label={'More for ' + customer} />}><EllipsisVerticalIcon /></DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto min-w-48">
         <DropdownMenuItem className="h-11" onClick={() => can.edit(order)}><PencilIcon />Edit order</DropdownMenuItem>
+        {stage !== 'gone' && order.items[0].missing !== null && <DropdownMenuItem className="h-11" onClick={() => can.runOut(order)}><PackageXIcon />Something ran out</DropdownMenuItem>}
         {phone && <DropdownMenuItem className="h-11" render={<a href={'tel:' + phone.replace(/[^\d+]/g, '')} />}><PhoneIcon />Call {phone}</DropdownMenuItem>}
         {paid !== null && <DropdownMenuItem className="h-11" onClick={() => can.setPaid(order, paid === 'Paid' ? 'Unpaid' : 'Paid')}><BanknoteIcon />Mark as {paid === 'Paid' ? 'unpaid' : 'paid'}</DropdownMenuItem>}
         {stage === 'pack' && <DropdownMenuItem className="h-11" onClick={() => can.confirmPickedUp(order, false)}><CheckCheckIcon />Move to Picked up</DropdownMenuItem>}
@@ -85,6 +88,7 @@ export function OrderCard({ order, leaving, can, showStage }: { order: Order; le
           {order.phone && <p className="text-sm text-muted-foreground">{order.phone}</p>}
           <div className="flex flex-wrap gap-1.5 not-empty:pt-1.5">
             {showStage && <Badge>{STAGES[stage]}</Badge>}
+            {!packing && order.items.some(short) && <Badge variant="destructive">Items missing</Badge>}
             {!packing && order.paid !== null && (order.paid === 'Paid' ? <Done>Paid</Done> : <Todo>{order.paid || 'Payment not recorded'}</Todo>)}
           </div>
         </div>
@@ -94,7 +98,12 @@ export function OrderCard({ order, leaving, can, showStage }: { order: Order; le
         {order.items.map((r) => <ItemRow key={r.row} order={order} row={r} ticks={packing ? can : undefined} />)}
       </CardContent>
       {leaving ? <CardFooter className="p-3"><Button className={main} disabled>{stage === 'pack' ? 'Moving back' : 'Confirmed'}</Button></CardFooter>
-        : stage === 'pack' ? order.left.every(can.held) && <CardFooter className="p-3"><Button className={main} onClick={() => can.confirmPacked(order)}>Confirm packed</Button></CardFooter>
+        : stage === 'pack' ? order.items.some((r) => r.packed || can.held(r)) && (
+          <CardFooter className="p-3">
+            {order.left.every(can.held) ? <Button className={main} onClick={() => can.confirmPacked(order)}>Confirm packed{order.items.some(short) && ', with items missing'}</Button>
+              : order.items[0].missing !== null && <Button variant="outline" className={main} onClick={() => can.runOut(order)}>Can’t pack the rest?</Button>}
+          </CardFooter>
+        )
         : stage === 'ready' ? (
           <CardFooter className="flex-wrap gap-2 p-3">
             <Button className={main} onClick={() => can.confirmPickedUp(order, owes)}>{owes ? 'Paid and picked up' : 'Confirm picked up'}</Button>
@@ -127,12 +136,12 @@ function FoldTrigger({ title, note, mark, children }: { title: string; note: str
 
 /** How many of one product are ordered, and where they are. Tapping an order in it goes to that order. */
 export function TotalCard({ total, goTo, open, setOpen }: { total: Total; goTo: (order: Order) => void; open: boolean; setOpen: (open: boolean) => void }) {
-  const left = total.all - total.ready - total.gone
+  const left = total.all - total.ready - total.gone - total.missing
   return (
     <Card data-total={total.name} className="gap-0 py-0">
       <Collapsible open={open} onOpenChange={setOpen}>
-        <FoldTrigger title={total.name} note={[total.all + ' ordered', total.ready && total.ready + ' ready', total.gone && total.gone + ' picked up'].filter(Boolean).join(', ')} mark={<Product item={total.name} />}>
-          {left ? <Badge>{left} to pack</Badge> : <Done>{total.ready ? 'All packed' : 'All picked up'}</Done>}
+        <FoldTrigger title={total.name} note={[total.all + ' ordered', total.ready && total.ready + ' ready', total.gone && total.gone + ' picked up', total.missing && total.missing + ' missing'].filter(Boolean).join(', ')} mark={<Product item={total.name} />}>
+          {left ? <Badge>{left} to pack</Badge> : <Done>{total.ready ? 'All packed' : total.gone ? 'All picked up' : 'All missing'}</Done>}
         </FoldTrigger>
         <CollapsibleContent>
           {total.lines.map(({ row, order }) => (

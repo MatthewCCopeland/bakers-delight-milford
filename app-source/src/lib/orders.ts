@@ -21,7 +21,7 @@ export type Stage = 'pack' | 'ready' | 'gone'
 export const STAGES: Record<Stage, string> = { pack: 'To pack', ready: 'Ready', gone: 'Picked up' }
 export const stageOf = (o: Order): Stage => (o.gone ? 'gone' : o.left.length ? 'pack' : 'ready')
 
-export type Total = { k: string; name: string; all: number; ready: number; gone: number; lines: { row: Row; order: Order }[] }
+export type Total = { k: string; name: string; all: number; ready: number; gone: number; missing: number; lines: { row: Row; order: Order }[] }
 
 // Some orders only say roughly when. They sort at the early end of what the words can mean, so they are packed in time.
 const ROUGHLY: [RegExp, number][] = [[/mid.?morning/, 9 * 60], [/morning/, 7 * 60], [/after.?noon/, 12 * 60], [/mid.?day|noon|lunch/, 11 * 60 + 30], [/evening|close|closing/, 15 * 60], [/open/, 0]]
@@ -35,7 +35,10 @@ export function sortTime(t: string) {
 }
 export const num = (q: string) => parseFloat(q) || 0
 export const plural = (n: number, w: string) => n + ' ' + w + (n === 1 ? '' : 's')
-export const units = (rows: Row[]) => rows.reduce((n, r) => n + num(r.qty), 0)
+/** How many of an item ran out. */
+export const short = (r: Row) => Math.min(r.missing ?? 0, num(r.qty))
+/** How many there are to pack, which leaves out what ran out. */
+export const units = (rows: Row[]) => rows.reduce((n, r) => n + num(r.qty) - short(r), 0)
 
 /** Minutes since midnight on the pickup day, or null on any other day. */
 export function clock() {
@@ -84,10 +87,11 @@ export function totalUp(orders: Order[]): Total[] {
   const map = new Map<string, Total>()
   orders.forEach((order) => order.items.forEach((row) => {
     const k = row.item.toLowerCase()
-    const t = map.get(k) ?? { k, name: row.item, all: 0, ready: 0, gone: 0, lines: [] }
+    const t = map.get(k) ?? { k, name: row.item, all: 0, ready: 0, gone: 0, missing: 0, lines: [] }
     t.all += num(row.qty)
-    if (row.picked) t.gone += num(row.qty)
-    else if (row.packed) t.ready += num(row.qty)
+    t.missing += short(row)
+    if (row.picked) t.gone += units([row])
+    else if (row.packed) t.ready += units([row])
     t.lines.push({ row, order })
     map.set(k, t)
   }))

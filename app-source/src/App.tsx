@@ -14,17 +14,21 @@ import { Toggle } from '@/components/ui/toggle'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { getSession, onSession, sheetLink, signOut, whenUnsure, type Row } from '@/lib/google'
 import { putBack, startDraft, whyNotSaved, type Draft, type Removed } from '@/lib/edit'
-import { clock, getList, matches, onList, plural, setEditing, stageOf, STAGES, tick, totalUp, units, whenSaveFails, type Order, type Stage, type Step } from '@/lib/orders'
+import { clock, getList, matches, onList, plural, setEditing, short, stageOf, STAGES, tick, totalUp, units, whenSaveFails, type Order, type Stage, type Step } from '@/lib/orders'
 import { minutes } from '@/lib/cells'
 import { fly, glide, highlight } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { OrderCard, TotalCard, type Actions } from '@/screens/order-cards'
 import { OrderForm } from '@/screens/order-form'
+import { RunOut } from '@/screens/run-out'
 import { Gatekeeper, Intro, Message } from '@/screens/sign-in'
 
 type View = Stage | 'totals'
 const place = (to: Stage) => document.querySelector(`[data-screen=${to}]`)
-const UNDO = 'undo'
+// One message at a time. Each gets its own id, because a new one can't reuse the id of one that is still fading out.
+let said = 0
+const unsay = () => { toast.dismiss('said' + said) }
+const say = (text: string, options: Parameters<typeof toast>[1] = {}, show: (text: string, options: Parameters<typeof toast>[1]) => unknown = toast) => { unsay(); show(text, { id: 'said' + ++said, ...options }) }
 const HOLD = 1000 // how long the ring in order-cards.tsx takes
 const GRID = 'grid items-start gap-4 @lg:grid-cols-2 @5xl:grid-cols-3'
 
@@ -67,6 +71,7 @@ export default function App() {
   const [open, setOpen] = useState('')
   // Orders finished on this screen wait while a ring fills. Then they fly to their next place.
   const [keep, setKeep] = useState<ReadonlySet<string>>(new Set())
+  const [runOut, setRunOut] = useState<Order | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   // The last tick of an order isn't saved until someone confirms the order. So no other phone sees it as ready before that,
   // and if this page closes first, the order still has an item left to pack.
@@ -80,7 +85,7 @@ export default function App() {
   const q = useDeferredValue(search.trim().toLowerCase())
 
   useEffect(() => {
-    whenSaveFails(() => toast.dismiss(UNDO))
+    whenSaveFails(unsay)
     whenUnsure((text) => toast.warning(text, { duration: Infinity, closeButton: true }))
     const touch = () => { touched.current = Date.now() }
     const events = ['pointerdown', 'pointerup', 'scroll']
@@ -110,7 +115,7 @@ export default function App() {
   }
   const release = (rows: Row[]) => setHeld((h) => new Set([...h].filter((x) => !rows.some((r) => r.row + r.key === x))))
   /** Saves one or more things about an order. Undo puts back what each row said before. */
-  const save = (order: Order, steps: Step[], said?: string) => {
+  const save = (order: Order, steps: Step[], text?: string) => {
     if (Date.now() - moved.current < 300) return // the list was still closing up, so this tap was meant for another order
     const run = (back: boolean) => {
       const settle = glide(listRef.current)
@@ -122,16 +127,18 @@ export default function App() {
       settle()
     }
     run(false)
-    if (said) toast(said, { id: UNDO, duration: 8000, action: { label: 'Undo', onClick: () => run(true) } })
-    else toast.dismiss(UNDO)
+    if (text) say(text, { duration: 8000, action: { label: 'Undo', onClick: () => run(true) } })
+    else unsay()
   }
   const can: Actions = {
-    held: (r) => held.has(r.row + r.key) && !r.packed && !r.picked,
+    // An item that ran out is dealt with too, but the order still waits to be confirmed.
+    held: (r) => !r.packed && !r.picked && (held.has(r.row + r.key) || short(r) > 0),
     tick(order, row) {
       if (row.picked) { toast('That item has already been picked up'); return }
-      const waiting = order.items.filter(can.held)
+      if (short(row)) { can.runOut(order); return }
+      const waiting = order.items.filter((r) => can.held(r) && !short(r))
       if (waiting.includes(row)) { release([row]); return }
-      if (!row.packed && order.left.every((r) => r === row || can.held(r))) { setHeld((h) => new Set(h).add(row.row + row.key)); toast.dismiss(UNDO); return }
+      if (!row.packed && order.left.every((r) => r === row || can.held(r))) { setHeld((h) => new Set(h).add(row.row + row.key)); unsay(); return }
       release(waiting)
       // Whatever was held is no longer the last one, so it can be saved.
       save(order, [...(waiting.length ? [[waiting, 'packed', true] as Step] : []), [[row], 'packed', !row.packed]])
@@ -145,12 +152,13 @@ export default function App() {
     setPaid: (order, paid) => save(order, [[order.items, 'paid', paid]], order.customer + ' is marked ' + paid.toLowerCase()),
     moveBack: (order) => save(order, [[order.items, order.gone ? 'picked' : 'packed', false]], order.customer + ' is moved back'),
     edit: (order) => edit(order),
+    runOut: (order) => { unsay(); setRunOut(order) },
   }
 
-  const edit = (order: Order | null) => { toast.dismiss(UNDO); setDraft(startDraft(order)) }
-  const saved = (said: string, removed: Removed) => {
-    const undo = () => { putBack(removed).then(() => toast('Put back on the list', { id: UNDO }), (e) => toast.error(whyNotSaved(e).replace('tap Save', 'try'), { id: UNDO, duration: 15000 })) }
-    toast(said, { id: UNDO, duration: removed.length ? 15000 : 4000, action: removed.length ? { label: 'Undo', onClick: undo } : undefined })
+  const edit = (order: Order | null) => { unsay(); setDraft(startDraft(order)) }
+  const saved = (text: string, removed: Removed) => {
+    const undo = () => { putBack(removed).then(() => say('Put back on the list'), (e) => say(whyNotSaved(e).replace('tap Save', 'try'), { duration: 15000 }, toast.error)) }
+    say(text, { duration: removed.length ? 15000 : 4000, action: removed.length ? { label: 'Undo', onClick: undo } : undefined })
   }
 
   const all = orders ?? []
@@ -327,6 +335,7 @@ export default function App() {
           ))}
         </nav>
       )}
+      {runOut && <RunOut order={runOut} held={can.held} close={() => setRunOut(null)} done={(steps, text) => { save(runOut, steps, text); release(runOut.items) }} />}
       {draft && <OrderForm draft={draft} setDraft={setDraft} orders={all} hasPaid={!all.length || all.some((o) => o.paid !== null)} onSaved={saved} />}
       <Toaster position={mobile ? 'bottom-center' : 'bottom-right'} mobileOffset={mobile ? { bottom: 'calc(4.75rem + env(safe-area-inset-bottom))' } : undefined}
         toastOptions={{ classNames: { actionButton: 'h-9! px-3!' } }} />

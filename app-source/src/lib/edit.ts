@@ -43,7 +43,7 @@ function makePlan(d: Draft, first: Draft, names: Map<string, string>, removed: R
   const base = d.order?.items[0]
   const fresh = live.filter((i) => !i.from).map((i) => {
     const r = { time: base?.time ?? '', customer: base?.customer ?? words(d.customer), phone: d.order?.phone ?? words(d.phone), ...shared, item: itemName(i.item), qty: amount(i.qty), notes: words(i.notes) }
-    return { key: keyOf(r), cells: { ...r, time: timeCell(r.time), qty: amountCell(amount(i.qty)), packed: false, picked: false, check: '', paid: d.paid, pickedAt: '' } }
+    return { key: keyOf(r), cells: { ...r, time: timeCell(r.time), qty: amountCell(amount(i.qty)), packed: false, picked: false, check: '', paid: d.paid, pickedAt: '', missing: '' as const } }
   })
 
   return (rows: Row[]): Plan => {
@@ -85,6 +85,8 @@ function makePlan(d: Draft, first: Draft, names: Map<string, string>, removed: R
       if (i.checked) cells.check = ''
       if (paid !== null) cells.paid = paid
       if (r.packed && !r.picked && packAgain(i)) cells.packed = false
+      // What was missing belonged to the old item or quantity.
+      if (r.missing && !r.picked && (next.item !== r.item || next.qty !== r.qty)) { cells.missing = ''; cells.packed = false }
       return Object.keys(cells).length ? [{ row: r.row, was: r.key, key: keyOf(next), cells }] : []
     })
     return { change, add: fresh }

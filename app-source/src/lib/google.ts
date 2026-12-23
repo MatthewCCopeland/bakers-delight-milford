@@ -16,9 +16,10 @@ export type Row = {
   check: string
   paid: string | null // what the sheet says, or null when it has no Paid column
   pickedAt: string | null // the same for Picked up at
+  missing: number | null // how many ran out and won't be in the order, or null without that column
 }
-export type Field = 'packed' | 'picked' | 'paid'
-export type Value = boolean | string // true or false for a tick, words for Paid
+export type Field = 'packed' | 'picked' | 'paid' | 'missing'
+export type Value = boolean | string | number // true or false for a tick, words for Paid, how many for Missing
 export type Change = { row: number; key: string; field: Field; value: Value; at?: string } // at: when it was picked up, saved with that tick
 
 /** What stands between this person and the orders, if anything. */
@@ -54,9 +55,8 @@ declare global {
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file' // only files the person picks, not all their sheets
 const FIRST_ROW = 5 // columns: time, customer, phone, item, qty, packed, picked up, notes, needs checking, paid, picked up at. Headings are in the row above.
-const HEADINGS = ['pickup time', 'customer', 'phone', 'item', 'qty', 'packed', 'picked up', 'notes', 'needs checking', 'paid', 'picked up at']
-const COLUMN = { time: 'A', customer: 'B', phone: 'C', item: 'D', qty: 'E', packed: 'F', picked: 'G', notes: 'H', check: 'I', paid: 'J', pickedAt: 'K' }
-const PICKED_AT = 'K'
+const HEADINGS = ['pickup time', 'customer', 'phone', 'item', 'qty', 'packed', 'picked up', 'notes', 'needs checking', 'paid', 'picked up at', 'missing']
+const COLUMN = { time: 'A', customer: 'B', phone: 'C', item: 'D', qty: 'E', packed: 'F', picked: 'G', notes: 'H', check: 'I', paid: 'J', pickedAt: 'K', missing: 'L' }
 const SHEET_ID = /^[\w-]{25,}$/
 
 // Browsers can refuse storage, for example in private tabs. The page still works, it just forgets.
@@ -233,28 +233,28 @@ async function api(path: string, body?: unknown) {
 export const keyOf = (r: Pick<Row, 'time' | 'customer' | 'phone' | 'item' | 'qty' | 'notes'>) => JSON.stringify([r.time, r.customer, r.phone, r.item, r.qty, r.notes])
 const read = async () => (await readAll()).rows
 async function readAll() {
-  const data = await api('/Orders!A' + (FIRST_ROW - 1) + ':' + PICKED_AT)
+  const data = await api('/Orders!A' + (FIRST_ROW - 1) + ':L')
   const [headings = [], ...lines] = (data.values ?? []) as unknown[][]
   const found = HEADINGS.map((name, n) => String(headings[n] ?? '').trim().toLowerCase() === name)
-  const [hasPaid, hasPickedAt] = found.slice(9)
+  const [hasPaid, hasPickedAt, hasMissing] = found.slice(9)
   const all = lines.map((v, i): Row => {
-    const c = Array.from({ length: 11 }, (_, n) => String(v[n] ?? ''))
+    const c = Array.from({ length: 12 }, (_, n) => String(v[n] ?? ''))
     const r = {
       row: FIRST_ROW + i, key: '', time: c[0].trim(), customer: c[1].trim(), phone: c[2].trim(), item: c[3].trim(), qty: c[4].trim(),
-      packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(), paid: hasPaid ? c[9].trim() : null, pickedAt: hasPickedAt ? c[10].trim() : null,
+      packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(), paid: hasPaid ? c[9].trim() : null, pickedAt: hasPickedAt ? c[10].trim() : null, missing: hasMissing ? parseFloat(c[11]) || 0 : null,
     }
     return { ...r, key: keyOf(r) }
   })
   const rows = all.filter((r) => r.customer || r.item)
   // Rows with nothing in them: first the ones under the orders, then gaps in between.
   const last = rows.at(-1)?.row ?? 0
-  const empty = all.filter((r) => ![r.time, r.customer, r.phone, r.item, r.qty, r.notes, r.check, r.paid, r.pickedAt].some(Boolean)).map((r) => r.row)
-  return { all, rows, empty: [...empty.filter((n) => n > last), ...empty.filter((n) => n < last)], asExpected: found.slice(0, 9).every(Boolean), hasPaid, hasPickedAt }
+  const empty = all.filter((r) => ![r.time, r.customer, r.phone, r.item, r.qty, r.notes, r.check, r.paid, r.pickedAt, r.missing].some(Boolean)).map((r) => r.row)
+  return { all, rows, empty: [...empty.filter((n) => n > last), ...empty.filter((n) => n < last)], asExpected: found.slice(0, 9).every(Boolean), hasPaid, hasPickedAt, hasMissing }
 }
 async function write(changes: Change[]) {
   const rows = await read()
-  // Never write in the Paid column if it has gone, or another one has taken its place.
-  if (changes.some((ch) => ch.field === 'paid') && rows.some((r) => r.paid === null)) throw new Error('LIST_CHANGED')
+  // Never write in the Paid or Missing column if it has gone, or another one has taken its place.
+  if (changes.some((ch) => (ch.field === 'paid' || ch.field === 'missing') && rows.some((r) => r[ch.field] === null))) throw new Error('LIST_CHANGED')
   // Find every row by its contents first, so a tick lands correctly even if the sheet was re-sorted.
   const cells = changes.map((ch) => {
     let hit = rows.find((r) => r.row === ch.row && r.key === ch.key)
@@ -263,8 +263,8 @@ async function write(changes: Change[]) {
       if (same.length !== 1) throw new Error('LIST_CHANGED')
       hit = same[0]
     }
-    const data = [{ range: 'Orders!' + COLUMN[ch.field] + hit.row, values: [[ch.value]] }]
-    if (ch.at !== undefined && hit.pickedAt !== null) data.push({ range: 'Orders!' + PICKED_AT + hit.row, values: [[ch.at]] })
+    const data = [{ range: 'Orders!' + COLUMN[ch.field] + hit.row, values: [[ch.value || (ch.field === 'missing' ? '' : ch.value)]] }]
+    if (ch.at !== undefined && hit.pickedAt !== null) data.push({ range: 'Orders!' + COLUMN.pickedAt + hit.row, values: [[ch.at]] })
     return { row: hit.row, key: ch.key, data }
   })
   await api(':batchUpdate', { valueInputOption: 'RAW', data: cells.flatMap((c) => c.data) })
@@ -274,14 +274,14 @@ async function write(changes: Change[]) {
 }
 
 /** What the sheet stores: numbers for times and amounts, so they still sort and add up there. */
-export type Cells = { time: string | number; customer: string; phone: string; item: string; qty: string | number; packed: boolean; picked: boolean; notes: string; check: string; paid: string; pickedAt: string }
-export const rowCells = (r: Row): Cells => ({ time: timeCell(r.time), customer: r.customer, phone: r.phone, item: r.item, qty: amountCell(r.qty), packed: r.packed, picked: r.picked, notes: r.notes, check: r.check, paid: r.paid ?? '', pickedAt: r.pickedAt ?? '' })
+export type Cells = { time: string | number; customer: string; phone: string; item: string; qty: string | number; packed: boolean; picked: boolean; notes: string; check: string; paid: string; pickedAt: string; missing: number | '' }
+export const rowCells = (r: Row): Cells => ({ time: timeCell(r.time), customer: r.customer, phone: r.phone, item: r.item, qty: amountCell(r.qty), packed: r.packed, picked: r.picked, notes: r.notes, check: r.check, paid: r.paid ?? '', pickedAt: r.pickedAt ?? '', missing: r.missing || '' })
 /** `was` and `key` are the row's key before and after. Without `key` the row is emptied. */
 export type RowChange = { row: number; was: string; key?: string; cells: Partial<Cells> }
 export type NewRow = { cells: Cells; key: string; row?: number } // row: where it goes if that one is still empty
 export type Plan = { change: RowChange[]; add: NewRow[] }
 
-const NOTHING: Cells = { time: '', customer: '', phone: '', item: '', qty: '', packed: false, picked: false, notes: '', check: '', paid: '', pickedAt: '' }
+const NOTHING: Cells = { time: '', customer: '', phone: '', item: '', qty: '', packed: false, picked: false, notes: '', check: '', paid: '', pickedAt: '', missing: '' }
 const SPREAD = 12 // so two phones adding at the same moment rarely start on the same row, without leaving big gaps in the sheet
 let watched: { added: NewRow; at: number }[] = []
 let unsure = (_text: string) => {}
@@ -311,7 +311,7 @@ export async function saveEdit(plan: (rows: Row[]) => Plan) {
   const { change, add } = plan(before)
   if (!change.length && !add.length) return before
   const put = (row: number, cells: Partial<Cells>) => (Object.keys(cells) as (keyof Cells)[])
-    .filter((name) => name === 'paid' ? sheet.hasPaid : name === 'pickedAt' ? sheet.hasPickedAt : true)
+    .filter((name) => name === 'paid' ? sheet.hasPaid : name === 'pickedAt' ? sheet.hasPickedAt : name === 'missing' ? sheet.hasMissing : true)
     .map((name) => ({ range: 'Orders!' + COLUMN[name] + row, values: [[cells[name]!]] }))
   const send = async (data: ReturnType<typeof put>) => { await api(':batchUpdate', { valueInputOption: 'RAW', data }) }
   const settle = (rows: NewRow[]) => {
