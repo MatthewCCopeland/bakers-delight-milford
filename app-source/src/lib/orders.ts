@@ -37,7 +37,7 @@ export function sortTime(t: string) {
 export const num = (q: string) => parseFloat(q) || 0
 export const plural = (n: number, w: string) => n + ' ' + w + (n === 1 ? '' : 's')
 /** How many of an item ran out. */
-export const short = (r: Row) => Math.min(r.missing ?? 0, num(r.qty))
+export const short = (r: Row) => Math.max(0, Math.min(r.missing ?? 0, num(r.qty)))
 /** How many there are to pack, which leaves out what ran out. */
 export const units = (rows: Row[]) => rows.reduce((n, r) => n + num(r.qty) - short(r), 0)
 
