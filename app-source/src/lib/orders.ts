@@ -15,7 +15,7 @@ export type Order = {
   paid: string | null // Paid, Unpaid, anything else the sheet says, '' when nobody wrote it down, or null without a Paid column
   pickedAt: string // the latest time anything in it was picked up, '' when not known
 }
-export type Total = { k: string; name: string; all: number; packed: number; lines: { row: Row; order: Order }[] }
+export type Total = { k: string; name: string; all: number; ready: number; gone: number; lines: { row: Row; order: Order }[] }
 
 export function minutes(t: string) {
   const m = /^(\d{1,2})(?:[:.](\d{2}))?(?::\d{2})?\s*([ap])?\.?m?\.?$/i.exec(t)
@@ -25,6 +25,16 @@ export function minutes(t: string) {
   if (p === 'p' && h < 12) h += 12
   if (p === 'a' && h === 12) h = 0
   return h * 60 + +(m[2] ?? 0)
+}
+// Some orders only say roughly when. They sort at the early end of what the words can mean, so they are packed in time.
+const ROUGHLY: [RegExp, number][] = [[/mid.?morning/, 9 * 60], [/morning/, 7 * 60], [/after.?noon/, 12 * 60], [/mid.?day|noon|lunch/, 11 * 60 + 30], [/evening|close|closing/, 15 * 60], [/open/, 0]]
+export function sortTime(t: string) {
+  const exact = minutes(t)
+  if (exact !== 9999) return exact
+  const text = t.toLowerCase()
+  const about = /(\d{1,2})(?:[:.](\d{2}))?\s*([ap]m)?/.exec(text) // "after 10am", "10-11", "around 2"
+  if (about) return minutes(`${about[1]}:${about[2] ?? '00'} ${about[3] ?? (+about[1] < 6 || +about[1] === 12 ? 'pm' : 'am')}`)
+  return ROUGHLY.find(([words]) => words.test(text))?.[1] ?? 9999
 }
 export const num = (q: string) => parseFloat(q) || 0
 export const plural = (n: number, w: string) => n + ' ' + w + (n === 1 ? '' : 's')
@@ -57,12 +67,12 @@ export function groupOrders(rows: Row[]): Order[] {
     // A phone number written on only some of an order's rows must not split it into two cards.
     const known = phones.get(who(r))
     const k = who(r) + (digits(r) || (r.customer && known?.size === 1 ? [...known][0] : ''))
-    const o = map.get(k) ?? { k, time: r.time, at: minutes(r.time), customer: r.customer || 'No name', phone: '', items: [], left: [], gone: false, check: false, paid: null, pickedAt: '' }
+    const o = map.get(k) ?? { k, time: r.time, at: sortTime(r.time), customer: r.customer || 'No name', phone: '', items: [], left: [], gone: false, check: false, paid: null, pickedAt: '' }
     o.items.push(r)
     o.phone ||= r.phone
     map.set(k, o)
   })
-  const orders = [...map.values()].sort((a, b) => a.at - b.at || a.customer.localeCompare(b.customer))
+  const orders = [...map.values()].sort((a, b) => a.at - b.at || a.time.localeCompare(b.time) || a.customer.localeCompare(b.customer))
   orders.forEach((o) => {
     o.left = o.items.filter((x) => !x.packed && !x.picked)
     o.gone = o.items.every((x) => x.picked)
@@ -77,9 +87,10 @@ export function totalUp(orders: Order[]): Total[] {
   const map = new Map<string, Total>()
   orders.forEach((order) => order.items.forEach((row) => {
     const k = row.item.toLowerCase()
-    const t = map.get(k) ?? { k, name: row.item, all: 0, packed: 0, lines: [] }
+    const t = map.get(k) ?? { k, name: row.item, all: 0, ready: 0, gone: 0, lines: [] }
     t.all += num(row.qty)
-    if (row.packed || row.picked) t.packed += num(row.qty)
+    if (row.picked) t.gone += num(row.qty)
+    else if (row.packed) t.ready += num(row.qty)
     t.lines.push({ row, order })
     map.set(k, t)
   }))

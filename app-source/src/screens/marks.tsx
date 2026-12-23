@@ -1,4 +1,4 @@
-import { CakeIcon, CakeSliceIcon, CookieIcon, CroissantIcon, DessertIcon, PackageIcon, WheatIcon, type LucideIcon } from 'lucide-react'
+import { CakeIcon, CakeSliceIcon, CookieIcon, CroissantIcon, DessertIcon, HamburgerIcon, PackageIcon, WheatIcon, type LucideIcon } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { cn } from '@/lib/utils'
 
@@ -17,7 +17,7 @@ const people = Object.values(COLOURS)
 
 /** A customer's initials. The colour comes from the name, so it is the same on every phone and every screen. */
 export function Customer({ name, size }: { name: string; size?: 'sm' | 'lg' }) {
-  const words = name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+  const words = (name === 'No name' ? '' : name).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
   const initials = [words[0], words.length > 1 && words.at(-1)].map((w) => (w ? [...w][0] : '')).join('').toUpperCase()
   const sum = [...words.join(' ')].reduce((n, c) => (Math.imul(n, 31) + c.codePointAt(0)!) >>> 0, 7)
   return <Avatar size={size} aria-hidden><AvatarFallback className={cn('font-medium', people[sum % people.length])}>{initials || '?'}</AvatarFallback></Avatar>
@@ -28,9 +28,10 @@ const KINDS: [RegExp, LucideIcon, string][] = [
   [/pudding|trifle|pavlova/, DessertIcon, COLOURS.fuchsia],
   [/\b(tarts?|pies?|slices?|quiches?)\b/, CakeSliceIcon, COLOURS.violet],
   [/cake|stollen|panettone|\blog\b/, CakeIcon, COLOURS.cyan],
-  [/biscuit|cookie|shortbread|gingerbread/, CookieIcon, COLOURS.emerald],
-  [/roll|\bbuns?\b|scroll|scone|croissant|danish|pastr/, CroissantIcon, COLOURS.orange],
-  [/loaf|loaves|bread|block|sourdough|baguette|brioche|focaccia|\brye\b|damper|twist/, WheatIcon, COLOURS.amber],
+  [/biscuit|cookie|shortbread|gingerbread/, CookieIcon, COLOURS.lime],
+  [/croissant|danish|pastr/, CroissantIcon, COLOURS.orange],
+  [/roll|\bbuns?\b|\bbaps?\b|scroll|scone/, HamburgerIcon, COLOURS.emerald],
+  [/loaf|loaves|bread|block|sourdough|baguette|brioche|focaccia|\brye\b|damper|twist|ciabatta|\bcobs?\b|vienna|sandwich|turkish/, WheatIcon, COLOURS.amber],
 ]
 
 /** What kind of product it is, to spot at a glance. The name always stands beside it. */
