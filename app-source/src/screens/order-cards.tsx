@@ -77,7 +77,7 @@ export function PickupCard({ order, act, open, setOpen }: { order: Order; act: A
   return (
     <Card data-order={order.customer} className="gap-0 py-0">
       <Collapsible open={open} onOpenChange={setOpen}>
-        <FoldTrigger title={order.customer} note={plural(units(order.items), 'item') + (order.phone && ', ' + order.phone.replace(/ /g, '\u00a0'))}>
+        <FoldTrigger title={order.customer} note={plural(units(order.items), 'item') + (order.phone && ', ' + order.phone)}>
           {order.gone ? <Done>Picked up</Done> : left ? <Todo>{left + ' not packed'}</Todo> : <Done>Ready</Done>}
         </FoldTrigger>
         <CollapsibleContent>
