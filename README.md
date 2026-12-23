@@ -7,3 +7,6 @@ This repository is public, so it must never contain orders, customer details, th
 The sheet's ID is not here either: it is the part after `#` in the link given to staff.
 
 `config.js` holds the Google OAuth client ID, which is public by design.
+
+`about.html` and `privacy.html` are the home page and privacy policy that Google's sign-in setup asks for. Keep the policy
+true when the app changes. `config.js` also chooses how people sign in; see the top of `sheets.js`.

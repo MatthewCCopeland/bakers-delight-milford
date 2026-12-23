@@ -1,6 +1,5 @@
 // Google sign-in, and reading and ticking the "Orders" tab through the Sheets API.
 {
-const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 const FIRST_ROW = 5; // columns: time, customer, phone, item, qty, packed, picked up, notes, needs checking
 const COLUMN = { packed: 'F', picked: 'G' };
 const store = (area, key, value) => { try { return value === undefined ? area.getItem(key) : value === null ? area.removeItem(key) : area.setItem(key, value); } catch (_) { return null; } };
@@ -10,10 +9,37 @@ const fromLink = location.hash.slice(1);
 if (/^[\w-]{25,}$/.test(fromLink)) store(localStorage, 'sheet', fromLink);
 const sheetId = /^[\w-]{25,}$/.test(fromLink) ? fromLink : store(localStorage, 'sheet');
 
+// Two ways to sign in. The first asks Google for all of a person's sheets. The second ("one sheet") only asks for the order
+// list, which they choose once on Google's own screen. ?new turns the second on for this device, and ?old turns it off.
+const wanted = /^\?(new|old)$/.exec(location.search);
+if (wanted && store(localStorage, 'way') !== wanted[1]) { store(localStorage, 'way', wanted[1]); store(localStorage, 'token', null); store(localStorage, 'chosen', null); }
+const ONE = (store(localStorage, 'way') || window.SIGN_IN_WAY) === 'new';
+const SCOPE = 'https://www.googleapis.com/auth/' + (ONE ? 'drive.file' : 'spreadsheets');
+const chosen = () => store(localStorage, 'chosen') === sheetId;
+const HOME = location.origin + location.pathname.replace(/index\.html$/, '');
+function goToGoogle(options) { // leaves this page, and comes back with the answer after the # in the address
+  const state = crypto.randomUUID();
+  store(sessionStorage, 'state', state);
+  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: window.GOOGLE_CLIENT_ID, redirect_uri: HOME, response_type: 'token', scope: SCOPE, state, ...options }));
+}
+const chooseSheet = other => goToGoogle({ prompt: other ? 'consent select_account' : 'consent', trigger_onepick: 'true', file_ids: sheetId });
+let answer = null;
+if (/(^|&)state=/.test(fromLink)) {
+  const r = new URLSearchParams(fromLink);
+  history.replaceState(null, '', HOME + (sheetId ? '#' + sheetId : ''));
+  if (ONE && r.get('state') === store(sessionStorage, 'state')) answer = r;
+  store(sessionStorage, 'state', null);
+}
+
 // Google's pass lasts an hour. It is kept on this device so closing or reloading the page doesn't mean signing in again.
 let token = null, waiting = [], client = null, asking = false, autoFailed = false;
 const readToken = () => { try { token = JSON.parse(store(localStorage, 'token')) || token; } catch (_) {} };
 readToken();
+let fresh = false;
+if (answer && answer.get('access_token')) {
+  token = { value: answer.get('access_token'), until: Date.now() + (answer.get('expires_in') - 60) * 1000 };
+  store(localStorage, 'token', JSON.stringify(token)); store(localStorage, 'chosen', sheetId); fresh = true;
+}
 addEventListener('storage', e => { if (e.key === 'token' && e.newValue) readToken(); }); // signed in again in another tab
 const valid = () => token && token.until > Date.now();
 
@@ -27,7 +53,8 @@ document.querySelector('.find').after(gate);
 const out = document.createElement('button');
 out.id = 'out'; out.textContent = 'Sign out on this device'; out.hidden = true;
 document.getElementById('foot').after(out);
-out.addEventListener('click', () => { store(localStorage, 'token', null); store(localStorage, 'email', null); location.reload(); });
+out.insertAdjacentHTML('afterend', '<p style="margin:0;text-align:center"><a class="call" style="display:inline-flex;border:0;color:var(--dim);font-size:15px" href="about.html">About and privacy</a></p>');
+out.addEventListener('click', () => { store(localStorage, 'token', null); store(localStorage, 'email', null); store(localStorage, 'chosen', null); location.reload(); });
 const showOut = () => { const email = store(localStorage, 'email'); out.textContent = 'Sign out on this device' + (email ? ' (' + email + ')' : ''); out.hidden = false; };
 
 let pick = false; // ask Google to show the account list
@@ -39,11 +66,12 @@ function ask(text, choose, noButton, label) {
   gate.hidden = false;
 }
 function signIn(auto) {
+  if (ONE && (!chosen() || pick)) { chooseSheet(pick); return; }
   // This must open Google's window straight from a tap, or phones block it.
   if (!window.google || !google.accounts) { if (!auto) ask('Google sign-in is still loading. Try again in a moment.'); return; }
   const problem = text => { asking = false; autoFailed = true; if (!valid()) ask(text); };
   client = client || google.accounts.oauth2.initTokenClient({
-    client_id: window.GOOGLE_CLIENT_ID, scope: 'email ' + SCOPE,
+    client_id: window.GOOGLE_CLIENT_ID, scope: ONE ? SCOPE : 'email ' + SCOPE, include_granted_scopes: !ONE,
     callback: r => {
       if (r.error || !google.accounts.oauth2.hasGrantedAllScopes(r, SCOPE)) { problem('Google needs you to tick the Google Sheets box, so this page can show and tick orders.'); return; }
       asking = autoFailed = false;
@@ -64,13 +92,13 @@ gate.querySelector('button').addEventListener('click', () => signIn(false));
 // Once someone has signed in here, any button they tap in the last five minutes of the hour, or after it, also renews the sign-in.
 document.addEventListener('click', e => {
   const b = e.target.closest('button');
-  if (!b || b === out || gate.contains(b) || asking || autoFailed || pick || !sheetId || !store(localStorage, 'email')) return;
+  if (!b || b === out || gate.contains(b) || asking || autoFailed || pick || !sheetId || !(ONE ? chosen() : store(localStorage, 'email'))) return;
   if (!token || token.until - Date.now() < 300000) signIn(true);
 }, true);
 async function remember(value) {
   try {
-    const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + value } });
-    const email = res.ok && (await res.json()).email;
+    const res = await fetch('https://www.googleapis.com/' + (ONE ? 'drive/v3/about?fields=user(emailAddress)' : 'oauth2/v3/userinfo'), { headers: { Authorization: 'Bearer ' + value } });
+    const who = res.ok ? await res.json() : {}, email = ONE ? who.user && who.user.emailAddress : who.email;
     if (email && token && token.value === value) { store(localStorage, 'email', email); showOut(); }
   } catch (_) {} // only means Google may ask which account next time
 }
@@ -89,6 +117,7 @@ async function api(path, body) {
     if (res.status === 401) { expire(); throw new Error('SIGN_IN'); }
     if (/SERVICE_DISABLED/.test(text)) { ask('Setup isn’t finished: the Google Sheets API is not switched on.', false, true); throw new Error('SETUP'); }
     if (res.status === 403 && !/rate|quota/i.test(text) || res.status === 404) {
+      if (ONE) { store(localStorage, 'chosen', null); ask('Choose the order list once, so this page can open it. If Google doesn’t list it, ask for the sheet to be shared with this Google account.', true, false, 'Choose the order list'); throw new Error('NO permission'); }
       ask('Signed in, but this account can’t open the order list.', true); throw new Error('NO permission');
     }
     throw new Error('HTTP ' + res.status);
@@ -96,7 +125,7 @@ async function api(path, body) {
 }
 function expire() {
   token = null; store(localStorage, 'token', null);
-  if (store(localStorage, 'email')) ask('Google needs a quick sign-in every hour. Any ticks you make are kept and saved after it.', false, false, 'Carry on');
+  if (ONE ? chosen() : store(localStorage, 'email')) ask('Google needs a quick sign-in every hour. Any ticks you make are kept and saved after it.', false, false, 'Carry on');
   else ask('Sign in with the Google account the order list was shared with.');
 }
 const rowKey = c => JSON.stringify([0, 1, 2, 3, 4, 7].map(i => c[i].trim()));
@@ -125,6 +154,9 @@ async function write(changes) {
   if (!cells.every(c => fresh.some(r => r.row === c.row && r.key === c.key))) throw new Error('LIST_CHANGED');
   return fresh;
 }
+if (fresh) remember(token.value);
+// Opened again after the hour is up: Google can usually renew the sign-in without showing anything.
+else if (ONE && sheetId && chosen() && !valid() && !answer) goToGoogle({ prompt: 'none', ...(store(localStorage, 'email') && { login_hint: store(localStorage, 'email') }) });
 window.sheetBackend = {
   getOrders: async () => {
     if (!sheetId) { ask('Open the full link you were sent, so this page knows which list to show.', false, true); throw new Error('SIGN_IN'); }
