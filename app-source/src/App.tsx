@@ -15,7 +15,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { getSession, onSession, sheetLink, signOut, whenUnsure, type Row } from '@/lib/google'
 import { putBack, startDraft, whyNotSaved, type Draft, type Removed } from '@/lib/edit'
 import { clock, getList, matches, onList, plural, setEditing, short, stageOf, STAGES, tick, totalUp, units, whenSaveFails, type Order, type Stage, type Step } from '@/lib/orders'
-import { minutes } from '@/lib/cells'
+import { minutes, readTime } from '@/lib/cells'
 import { fly, glide, highlight } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { OrderCard, TotalCard, type Actions } from '@/screens/order-cards'
@@ -48,8 +48,8 @@ function groupByTime(orders: Order[]) {
 function TimeHeading({ time, orders, packing }: { time: string; orders: Order[]; packing: boolean }) {
   const now = clock()
   const left = orders.flatMap((o) => (o.gone ? [] : o.left))
-  const at = minutes(time) // 9999 for words like Morning, which are never late
-  const mins = now === null || at === 9999 ? 99 : at - now
+  const at = minutes(readTime(time)) // 9999 for words like Morning, which are never late
+  const mins = now === null || at >= 1440 ? 99 : at - now
   return (
     <div data-flip={'at ' + time} className="flex items-center gap-2">
       <h2 className="text-lg font-semibold whitespace-nowrap tabular-nums">{time || 'No pickup time'}</h2>
@@ -64,7 +64,7 @@ function TimeHeading({ time, orders, packing }: { time: string; orders: Order[];
 }
 
 export default function App() {
-  const { gate, email, signedIn } = useSyncExternalStore(onSession, getSession)
+  const { gate, email, signedIn, layout } = useSyncExternalStore(onSession, getSession)
   const { orders, message, upToDate } = useSyncExternalStore(onList, getList)
   const mobile = useIsMobile()
   const [view, setView] = useState<View>(startView)
@@ -249,8 +249,9 @@ export default function App() {
       <div className="flex min-h-svh flex-col pb-[env(safe-area-inset-bottom)]">
         <header className={cn(bar, 'min-h-14 pl-[max(1rem,env(safe-area-inset-left))]')}>{logo}{title}<div className="ml-auto">{menu}</div></header>
         <main className={cn(body, 'pl-[max(1rem,env(safe-area-inset-left))]')}>
-          {message && <Message text={message} />}
-          {gate?.kind === 'first' ? <Intro problem={gate.problem} /> : gate ? <Gatekeeper gate={gate} /> : (
+          {layout && !gate && <Message text={layout} />}
+          {message && !layout && <Message text={message} />}
+          {gate?.kind === 'first' ? <Intro problem={gate.problem} /> : gate ? <Gatekeeper gate={gate} /> : !layout && (
             <div role="status" aria-label="Loading orders" className={GRID}>
               {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-44" />)}
             </div>
@@ -297,6 +298,7 @@ export default function App() {
         </header>
 
         <div className={cn(body, mobile && 'pb-[calc(5rem+env(safe-area-inset-bottom))]')}>
+          {layout && !gate && <Message text={layout} />}
           {message && <Message text={message} />}
           {gate && gate.kind !== 'first' && <Gatekeeper gate={gate} />}
           {gate?.kind === 'first' && <Intro problem={gate.problem} />}

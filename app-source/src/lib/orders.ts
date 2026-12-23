@@ -1,5 +1,5 @@
 // Turns the sheet's rows into orders, and keeps the list on screen in step with the sheet.
-import { minutes } from '@/lib/cells'
+import { minutes, num, sortTime } from '@/lib/cells'
 import { PICKUP_DAY, TIME_ZONE } from '@/config'
 import { getOrders, overwritten, saveEdit, onSignedIn, renewQuietly, saveTicks, getSession, onSession, type Change, type Field, type Row, type Value } from '@/lib/google'
 
@@ -12,7 +12,7 @@ export type Order = {
   items: Row[]
   left: Row[] // not packed yet
   gone: boolean // everything picked up
-  check: boolean // someone needs to check the handwriting
+  check: boolean // someone needs to check the handwriting, or what was typed in the sheet
   paid: string | null // Paid, Unpaid, anything else the sheet says, '' when nobody wrote it down, or null without a Paid column
   papers: string[] // pictures of the handwriting
   pickedAt: string // the latest time anything in it was picked up, '' when not known
@@ -22,19 +22,8 @@ export type Stage = 'pack' | 'ready' | 'gone'
 export const STAGES: Record<Stage, string> = { pack: 'To pack', ready: 'Ready', gone: 'Picked up' }
 export const stageOf = (o: Order): Stage => (o.gone ? 'gone' : o.left.length ? 'pack' : 'ready')
 
-export type Total = { k: string; name: string; all: number; ready: number; gone: number; missing: number; lines: { row: Row; order: Order }[] }
+export type Total = { k: string; name: string; all: number; ready: number; gone: number; missing: number; unclear: number; lines: { row: Row; order: Order }[] }
 
-// Some orders only say roughly when. They sort at the early end of what the words can mean, so they are packed in time.
-const ROUGHLY: [RegExp, number][] = [[/mid.?morning/, 9 * 60], [/morning/, 7 * 60], [/after.?noon/, 12 * 60], [/mid.?day|noon|lunch/, 11 * 60 + 30], [/evening|close|closing/, 15 * 60], [/open/, 0]]
-export function sortTime(t: string) {
-  const exact = minutes(t)
-  if (exact !== 9999) return exact
-  const text = t.toLowerCase()
-  const about = /(\d{1,2})(?:[:.](\d{2}))?\s*([ap]m)?/.exec(text) // "after 10am", "10-11", "around 2"
-  if (about) return minutes(`${about[1]}:${about[2] ?? '00'} ${about[3] ?? (+about[1] < 6 || +about[1] === 12 ? 'pm' : 'am')}`)
-  return ROUGHLY.find(([words]) => words.test(text))?.[1] ?? 9999
-}
-export const num = (q: string) => parseFloat(q) || 0
 export const plural = (n: number, w: string) => n + ' ' + w + (n === 1 ? '' : 's')
 /** How many of an item ran out. */
 export const short = (r: Row) => Math.max(0, Math.min(r.missing ?? 0, num(r.qty)))
@@ -77,7 +66,7 @@ export function groupOrders(rows: Row[]): Order[] {
   orders.forEach((o) => {
     o.left = o.items.filter((x) => !x.packed && !x.picked)
     o.gone = o.items.every((x) => x.picked)
-    o.check = o.items.some((x) => x.check)
+    o.check = o.items.some((x) => x.check || x.odd.length)
     o.paid = payment(o.items)
     o.papers = [...new Set(o.items.map((x) => x.paper).filter(Boolean))]
     o.pickedAt = o.items.filter((x) => x.picked && x.pickedAt).map((x) => x.pickedAt!).sort((a, b) => minutes(a) - minutes(b)).at(-1) ?? ''
@@ -85,13 +74,15 @@ export function groupOrders(rows: Row[]): Order[] {
   return orders
 }
 
+export const NO_ITEM = 'No item written'
 export function totalUp(orders: Order[]): Total[] {
   const map = new Map<string, Total>()
   orders.forEach((order) => order.items.forEach((row) => {
     const k = row.item.toLowerCase()
-    const t = map.get(k) ?? { k, name: row.item, all: 0, ready: 0, gone: 0, missing: 0, lines: [] }
+    const t = map.get(k) ?? { k, name: row.item || NO_ITEM, all: 0, ready: 0, gone: 0, missing: 0, unclear: 0, lines: [] }
     t.all += num(row.qty)
     t.missing += short(row)
+    if (!num(row.qty)) t.unclear++
     if (row.picked) t.gone += units([row])
     else if (row.packed) t.ready += units([row])
     t.lines.push({ row, order })
@@ -138,6 +129,8 @@ function explain(e: unknown) {
   const m = (e as Error)?.message ?? ''
   if (/SIGN_IN|NO_ACCESS/.test(m)) return '' // the sign-in panel says what to do
   if (/LIST_CHANGED/.test(m)) return 'The sheet was changed by someone else. The list is now up to date, so please tick that again.'
+  if (/LAYOUT/.test(m)) return 'The Google Sheet has to be put right first.'
+  if (/REFUSED/.test(m)) return 'The Google Sheet didn’t accept it. That part may be locked, or only allow certain values.'
   return 'Can’t reach the order list. Check the internet connection.'
 }
 export async function refresh() {

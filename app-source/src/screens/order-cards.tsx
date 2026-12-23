@@ -6,8 +6,9 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Item, ItemContent, ItemMedia } from '@/components/ui/item'
+import { num } from '@/lib/cells'
 import type { Row } from '@/lib/google'
-import { short, stageOf, STAGES, type Order, type Stage, type Total } from '@/lib/orders'
+import { NO_ITEM, plural, short, stageOf, STAGES, type Order, type Stage, type Total } from '@/lib/orders'
 import { cn } from '@/lib/utils'
 import { Customer, Product } from '@/screens/marks'
 
@@ -42,13 +43,14 @@ function ItemRow({ order, row, ticks }: { order: Order; row: Row; ticks?: Action
   return (
     <Item render={ticks ? <label /> : <div />} data-slot="order-item" className={cn('flex-nowrap items-start gap-3 rounded-none border-0 px-4 text-base', ticks ? 'min-h-13 cursor-pointer border-t border-border py-3 select-none' : 'py-1')}>
       {ticks && <Checkbox checked={done} onCheckedChange={() => ticks.tick(order, row)} aria-label={`Packed: ${row.qty} ${row.item}, ${order.customer}`} className="size-6 border-muted-foreground [&_svg]:size-4" />}
-      <ItemMedia className="min-w-8 text-base font-semibold tabular-nums">{row.qty}</ItemMedia>
+      <ItemMedia className="min-w-8 text-base font-semibold tabular-nums">{row.qty || '?'}</ItemMedia>
       <ItemContent className="min-w-0 leading-snug wrap-anywhere">
-        <span className={cn(ticks && done && 'text-muted-foreground line-through')}>{row.item}</span>
+        <span className={cn(ticks && done && 'text-muted-foreground line-through')}>{row.item || NO_ITEM}</span>
         {short(row) > 0 && <strong className="font-medium text-destructive">{short(row)} of {row.qty} missing</strong>}
         {row.notes && <strong className="font-medium">{row.notes}</strong>}
         {row.picked && !order.gone && <span className="text-sm text-muted-foreground">Already picked up</span>}
         {row.check && <Check text={row.check} />}
+        {row.odd.map((text) => <Check key={text} text={text} />)}
       </ItemContent>
     </Item>
   )
@@ -139,16 +141,17 @@ function FoldTrigger({ title, note, mark, children }: { title: string; note: str
 /** How many of one product are ordered, and where they are. Tapping an order in it goes to that order. */
 export function TotalCard({ total, goTo, open, setOpen }: { total: Total; goTo: (order: Order) => void; open: boolean; setOpen: (open: boolean) => void }) {
   const left = total.all - total.ready - total.gone - total.missing
+  const unclear = total.lines.filter(({ row }) => !num(row.qty) && !row.packed && !row.picked).length
   return (
     <Card data-total={total.name} className="gap-0 py-0">
       <Collapsible open={open} onOpenChange={setOpen}>
-        <FoldTrigger title={total.name} note={[total.all + ' ordered', total.ready && total.ready + ' ready', total.gone && total.gone + ' picked up', total.missing && total.missing + ' missing'].filter(Boolean).join(', ')} mark={<Product item={total.name} />}>
-          {left ? <Badge>{left} to pack</Badge> : <Done>{total.ready ? 'All packed' : total.gone ? 'All picked up' : 'All missing'}</Done>}
+        <FoldTrigger title={total.name} note={[total.all + ' ordered', total.ready && total.ready + ' ready', total.gone && total.gone + ' picked up', total.missing && total.missing + ' missing', total.unclear && plural(total.unclear, 'order line') + ' not counted'].filter(Boolean).join(', ')} mark={<Product item={total.name} />}>
+          {unclear ? <Badge variant="destructive">Check quantity</Badge> : left ? <Badge>{left} to pack</Badge> : <Done>{total.ready ? 'All packed' : total.gone ? 'All picked up' : 'All missing'}</Done>}
         </FoldTrigger>
         <CollapsibleContent>
           {total.lines.map(({ row, order }) => (
             <Button key={row.row} data-slot="total-line" variant="ghost" className="h-auto min-h-12 w-full gap-2.5 rounded-none border-0 border-t border-border px-4 py-2 text-left text-base font-normal whitespace-normal" onClick={() => goTo(order)}>
-              <span className="min-w-6 text-center text-lg font-semibold tabular-nums">{row.qty}</span>
+              <span className="min-w-6 text-center text-lg font-semibold tabular-nums">{row.qty || '?'}</span>
               <Customer name={order.customer} size="sm" />
               <span className="min-w-0 flex-1 leading-snug wrap-anywhere">{order.customer}<span className="block text-sm text-muted-foreground">{order.time || 'No pickup time'}</span></span>
               {row.picked ? <Done>{STAGES.gone}</Done> : row.packed ? <Done>Packed</Done> : <Todo>{STAGES.pack}</Todo>}

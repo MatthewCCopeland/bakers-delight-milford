@@ -1,7 +1,7 @@
 // Correcting an order, adding to it, removing from it, and adding a new one. The half-filled form lives in memory only.
-import { amountCell, readTime, timeCell } from '@/lib/cells'
+import { amountCell, num, readTime, timeCell } from '@/lib/cells'
 import { keyOf, rowCells, saveEdit, type Cells, type NewRow, type Plan, type Row, type RowChange } from '@/lib/google'
-import { exclusive, groupOrders, num, type Order } from '@/lib/orders'
+import { exclusive, groupOrders, type Order } from '@/lib/orders'
 
 export type DraftItem = { id: number; from: Row | null; qty: string; item: string; notes: string; removed: boolean; checked: boolean }
 export type Draft = { order: Order | null; time: string; customer: string; phone: string; paid: string; items: DraftItem[] }
@@ -17,7 +17,7 @@ export const isChanged = (d: Draft) => plain(d) !== plain(startDraft(d.order))
 /** Lines someone added and left empty don't count. */
 export const isBlank = (i: DraftItem) => !i.from && !i.item.trim() && !i.notes.trim()
 export const kept = (d: Draft) => d.items.filter((i) => !i.removed && !isBlank(i))
-export const goodQty = (q: string) => /^\d+([.,]\d+)?$/.test(q.trim()) && num(q.replace(',', '.')) > 0
+export const goodQty = (q: string) => num(q) > 0
 /** A packed item needs packing again when there is more of it, or it became something else. */
 export const packAgain = (i: DraftItem) => !!i.from && i.from.packed && !i.from.picked && (num(i.qty) > num(i.from.qty) || i.item.trim().toLowerCase() !== i.from.item.toLowerCase())
 
@@ -109,7 +109,8 @@ export function whyNotSaved(e: unknown) {
   if (/LIST_CHANGED/.test(m)) return 'Someone else changed this order while you had it open. Close this, check the order, then edit it again.'
   if (/MIXED/.test(m)) return 'Someone sorted the Google Sheet at the same moment, so nothing was changed. Check the order, then try again.'
   if (/CHECK:/.test(m)) return `The Google Sheet was changed at the same moment, and something may be wrong with the order for ${m.slice(6)}. Check it in the sheet.`
-  if (/LAYOUT/.test(m)) return 'The columns in the Google Sheet have moved, so nothing was saved. Make this change in the sheet itself.'
+  if (/LAYOUT/.test(m)) return 'A heading or column in the Google Sheet has changed, so nothing was saved. Make this change in the sheet itself.'
+  if (/REFUSED/.test(m)) return 'The Google Sheet didn’t accept this, so nothing was saved. That part may be locked, or only allow certain values.'
   if (/FULL/.test(m)) return 'The Google Sheet has no empty rows left, so nothing was saved.'
   return 'This may not have saved. Check the internet connection, then tap Save again.'
 }

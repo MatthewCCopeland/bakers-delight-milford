@@ -10,8 +10,8 @@ import { Separator } from '@/components/ui/separator'
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { blankItem, goodQty, isBlank, isChanged, kept, packAgain, saveDraft, whyNotSaved, type Draft, type DraftItem, type Removed } from '@/lib/edit'
-import { readTime } from '@/lib/cells'
-import { num, type Order } from '@/lib/orders'
+import { goodTime, num, readTime } from '@/lib/cells'
+import { type Order } from '@/lib/orders'
 
 const tall = 'h-11 text-base md:text-base'
 
@@ -57,7 +57,8 @@ export function OrderForm({ draft, setDraft, orders, hasPaid, onSaved }: { draft
   const known = [...new Set(orders.flatMap((o) => o.items).map((r) => r.item))].sort()
   const change = (to: Partial<Draft>) => setDraft({ ...draft, ...to })
   const nameless = !!order && !order.items[0].customer // the list had no name for this one
-  const good = (nameless || !!draft.customer.trim()) && live.length > 0 && live.every((i) => i.item.trim() && (goodQty(i.qty) || i.qty === i.from?.qty))
+  const badTime = !!draft.time.trim() && draft.time !== (order?.time ?? '') && !goodTime(readTime(draft.time))
+  const good = !badTime && (nameless || !!draft.customer.trim()) && live.length > 0 && live.every((i) => i.item.trim() && (goodQty(i.qty) || i.qty === i.from?.qty))
   const extra = draft.paid === 'Paid' && order?.paid === 'Paid' && live.some((i) => !i.from || num(i.qty) > num(i.from.qty))
 
   const close = () => { if (saving) return; if (isChanged(draft)) setAsk('discard'); else setDraft(null) }
@@ -101,8 +102,9 @@ export function OrderForm({ draft, setDraft, orders, hasPaid, onSaved }: { draft
             {problems && !nameless && !draft.customer.trim() && <FieldError>Type the customer’s name.</FieldError>}
           </Field>
           <div className="grid grid-cols-2 gap-2">
-            <Field><FieldLabel htmlFor="time">Pickup time</FieldLabel><Input id="time" className={tall} list="known-times" autoComplete="off" maxLength={40} placeholder="9:30 am" value={draft.time} onChange={(e) => change({ time: e.target.value })} onBlur={() => change({ time: draft.time === (order?.time ?? '') ? draft.time : readTime(draft.time) })} /></Field>
+            <Field data-invalid={problems && badTime}><FieldLabel htmlFor="time">Pickup time</FieldLabel><Input id="time" className={tall} list="known-times" autoComplete="off" maxLength={40} aria-invalid={problems && badTime} placeholder="9:30 am" value={draft.time} onChange={(e) => change({ time: e.target.value })} onBlur={() => change({ time: draft.time === (order?.time ?? '') ? draft.time : readTime(draft.time) })} /></Field>
             <Field><FieldLabel htmlFor="phone">Phone</FieldLabel><Input id="phone" type="tel" className={tall} autoComplete="off" maxLength={40} value={draft.phone} onChange={(e) => change({ phone: e.target.value })} /></Field>
+            {problems && badTime && <FieldError className="col-span-2">Type a time such as 9:30 am, or a word such as Morning.</FieldError>}
           </div>
           {hasPaid && (
             <Field>

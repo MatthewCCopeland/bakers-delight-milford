@@ -1,5 +1,5 @@
 // Google sign-in, and reading and ticking the "Orders" tab through the Sheets API. No screens in here.
-import { amountCell, timeCell } from '@/lib/cells'
+import { amountCell, num, oddities, timeCell } from '@/lib/cells'
 import { GOOGLE_CLIENT_ID, PICKUP_DAY, TIME_ZONE } from '@/config'
 
 export type Row = {
@@ -17,6 +17,7 @@ export type Row = {
   paid: string | null // what the sheet says, or null when it has no Paid column
   pickedAt: string | null // the same for Picked up at
   missing: number | null // how many ran out and won't be in the order, or null without that column
+  odd: string[] // what the sheet says that this app can't use
   paper: string // which picture on the Paper tab this was typed in from
 }
 export type Field = 'packed' | 'picked' | 'paid' | 'missing'
@@ -32,7 +33,7 @@ export type Gate =
   | { kind: 'no-link' }
   | { kind: 'other-sheet' } // the link names a different sheet from the one this device uses
   | { kind: 'setup' }
-export type Session = { gate: Gate | null; email: string | null; signedIn: boolean }
+export type Session = { gate: Gate | null; email: string | null; signedIn: boolean; layout: string } // layout: what to put right in the sheet's headings
 
 type TokenResponse = { access_token: string; expires_in: number; error?: string }
 type TokenClient = { requestAccessToken: (o: { prompt: string; login_hint?: string }) => void }
@@ -57,6 +58,8 @@ declare global {
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file' // only files the person picks, not all their sheets
 const FIRST_ROW = 5 // columns: time, customer, phone, item, qty, packed, picked up, notes, needs checking, paid, picked up at. Headings are in the row above.
+const TICKS = [5, 6] // Packed and Picked up
+const NEEDED = 9 // the first ones. An older sheet can do without the rest.
 const HEADINGS = ['pickup time', 'customer', 'phone', 'item', 'qty', 'packed', 'picked up', 'notes', 'needs checking', 'paid', 'picked up at', 'missing', 'paper']
 const COLUMN = { time: 'A', customer: 'B', phone: 'C', item: 'D', qty: 'E', packed: 'F', picked: 'G', notes: 'H', check: 'I', paid: 'J', pickedAt: 'K', missing: 'L', paper: 'M' }
 const SHEET_ID = /^[\w-]{25,}$/
@@ -102,7 +105,7 @@ export function answerOtherSheet(open: boolean) {
 // ---- session ----
 type Token = { value: string; until: number }
 let token: Token | null = null
-let session: Session = { gate: null, email: load('email'), signedIn: false }
+let session: Session = { gate: null, email: load('email'), signedIn: false, layout: '' }
 const listeners = new Set<() => void>()
 export const getSession = () => session
 export function onSession(fn: () => void) {
@@ -227,41 +230,61 @@ async function api(path: string, body?: unknown) {
     const text = await res.text()
     if (res.status === 401) { expire(); throw new Error('SIGN_IN') }
     if (/SERVICE_DISABLED/.test(text)) { update({ gate: { kind: 'setup' } }); throw new Error('NO_ACCESS') }
-    if ((res.status === 403 && !/rate|quota/i.test(text)) || res.status === 404) {
+    // A locked cell refuses the save, which is no reason to take the list away.
+    if ((res.status === 403 && !/rate|quota/i.test(text) && !(body && /protected/i.test(text))) || res.status === 404) {
       save('chosen', null)
       save('tried', null)
       update({ gate: { kind: 'choose' } })
       throw new Error('NO_ACCESS')
     }
+    if (body && (res.status === 400 || res.status === 403) && !/rate|quota/i.test(text)) throw new Error('REFUSED')
     throw new Error('HTTP ' + res.status)
   } finally { clearTimeout(timer) }
 }
 /** Everything in a row that says which row it is. Ticks, payment and check notes can change without making it another row. */
 export const keyOf = (r: Pick<Row, 'time' | 'customer' | 'phone' | 'item' | 'qty' | 'notes'>) => JSON.stringify([r.time, r.customer, r.phone, r.item, r.qty, r.notes])
+const setLayout = (layout: string) => { if (session.layout !== layout) update({ layout }) }
 const read = async () => (await readAll()).rows
 async function readAll() {
-  const data = await api('/Orders!A' + (FIRST_ROW - 1) + ':M')
-  const [headings = [], ...lines] = (data.values ?? []) as unknown[][]
+  let data: { values?: unknown[][] }
+  try { data = await api('/Orders!A' + (FIRST_ROW - 1) + ':M') } catch (e) {
+    if (!/HTTP 400/.test((e as Error).message)) throw e
+    setLayout('The app can’t find the “Orders” tab in the Google Sheet. If it was renamed, change its name back to Orders.')
+    throw new Error('LAYOUT')
+  }
+  const [headings = [], ...lines] = data.values ?? []
   const found = HEADINGS.map((name, n) => String(headings[n] ?? '').trim().toLowerCase() === name)
-  const [hasPaid, hasPickedAt, hasMissing, hasPaper] = found.slice(9)
+  // A later heading that is blank with nothing under it is a column this sheet never had.
+  const wrong = found.flatMap((ok, n) => (ok || (n >= NEEDED && !String(headings[n] ?? '').trim() && !lines.some((v) => String(v[n] ?? '').trim())) ? [] : [n]))
+  const elsewhere = wrong.some((n) => headings.some((h) => String(h ?? '').trim().toLowerCase() === HEADINGS[n]))
+  const titled = (n: number) => `“${HEADINGS[n][0].toUpperCase() + HEADINGS[n].slice(1)}” in ${String.fromCharCode(65 + n)}${FIRST_ROW - 1}`
+  const lost = elsewhere || wrong.length > 4 // the columns or rows have moved, so every detail could be the wrong one
+  setLayout(lost ? `The columns or the heading row in the Google Sheet have moved. Put them back so the headings in row ${FIRST_ROW - 1} start with “Pickup time” in A${FIRST_ROW - 1}. Use the sheet itself until then.`
+    : wrong.length ? `A heading in the Google Sheet has changed. It should say ${wrong.map(titled).join(', and ')}. Until then, some changes can’t be saved here.` : '')
+  if (lost) throw new Error('LAYOUT')
+  const [hasPaid, hasPickedAt, hasMissing, hasPaper] = found.slice(NEEDED)
   const all = lines.map((v, i): Row => {
     const c = Array.from({ length: 13 }, (_, n) => String(v[n] ?? ''))
     const r = {
       row: FIRST_ROW + i, key: '', time: c[0].trim(), customer: c[1].trim(), phone: c[2].trim(), item: c[3].trim(), qty: c[4].trim(),
-      packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(), paid: hasPaid ? c[9].trim() : null, pickedAt: hasPickedAt ? c[10].trim() : null, missing: hasMissing ? parseFloat(c[11]) || 0 : null, paper: hasPaper ? c[12].trim() : '',
+      packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(), paid: hasPaid ? c[9].trim() : null, pickedAt: hasPickedAt ? c[10].trim() : null, missing: hasMissing ? num(c[11]) : null, paper: hasPaper ? c[12].trim() : '', odd: [] as string[],
     }
-    return { ...r, key: keyOf(r) }
+    return { ...r, key: keyOf(r), odd: oddities({ time: r.time, item: r.item, qty: r.qty, packed: c[5].trim(), picked: c[6].trim(), missing: hasMissing ? c[11].trim() : '' }) }
   })
-  const rows = all.filter((r) => r.customer || r.item)
+  // Anything written in a row counts, so nothing is dropped. Ticks alone don't, because blank rows have empty tick boxes.
+  const isEmpty = (r: Row) => !lines[r.row - FIRST_ROW].some((v, n) => (n < NEEDED || found[n]) && (TICKS.includes(n) ? !/^(true|false)?$/i.test(String(v ?? '').trim()) : String(v ?? '').trim() !== ''))
+  const rows = all.filter((r) => !isEmpty(r))
   // Rows with nothing in them: first the ones under the orders, then gaps in between.
   const last = rows.at(-1)?.row ?? 0
-  const empty = all.filter((r) => ![r.time, r.customer, r.phone, r.item, r.qty, r.notes, r.check, r.paid, r.pickedAt, r.missing, r.paper].some(Boolean)).map((r) => r.row)
-  return { all, rows, empty: [...empty.filter((n) => n > last), ...empty.filter((n) => n < last)], asExpected: found.slice(0, 9).every(Boolean), hasPaid, hasPickedAt, hasMissing, hasPaper }
+  const empty = all.filter(isEmpty).map((r) => r.row)
+  return { all, rows, empty: [...empty.filter((n) => n > last), ...empty.filter((n) => n < last)], asExpected: found.slice(0, NEEDED).every(Boolean), packed: found[TICKS[0]], picked: found[TICKS[1]], hasPaid, hasPickedAt, hasMissing, hasPaper }
 }
 async function write(changes: Change[]) {
-  const rows = await read()
-  // Never write in the Paid or Missing column if it has gone, or another one has taken its place.
-  if (changes.some((ch) => (ch.field === 'paid' || ch.field === 'missing') && rows.some((r) => r[ch.field] === null))) throw new Error('LIST_CHANGED')
+  const { rows, packed, picked, hasPaid, hasMissing } = await readAll()
+  // Never write in a column whose heading has gone, or where another one has taken its place.
+  const there = { packed, picked, paid: hasPaid, missing: hasMissing }
+  const gone = changes.find((ch) => !there[ch.field])
+  if (gone) throw new Error(gone.field === 'packed' || gone.field === 'picked' ? 'LAYOUT' : 'LIST_CHANGED')
   // Find every row by its contents first, so a tick lands correctly even if the sheet was re-sorted.
   const cells = changes.map((ch) => {
     let hit = rows.find((r) => r.row === ch.row && r.key === ch.key)

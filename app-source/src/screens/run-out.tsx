@@ -5,7 +5,8 @@ import { Field, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import type { Row } from '@/lib/google'
-import { num, short, type Order, type Step } from '@/lib/orders'
+import { num } from '@/lib/cells'
+import { NO_ITEM, short, type Order, type Step } from '@/lib/orders'
 
 /** Says how many of each item ran out. The rest of the order can then go ahead. */
 export function RunOut({ order, held, close, done }: { order: Order; held: (row: Row) => boolean; close: () => void; done: (steps: Step[], said: string) => void }) {
@@ -37,7 +38,7 @@ export function RunOut({ order, held, close, done }: { order: Order; held: (row:
         <div className="grid gap-3 overflow-y-auto px-4 pb-2">
           {items.map((r) => (
             <Field key={r.row} orientation="horizontal">
-              <FieldLabel htmlFor={'missing-' + r.row} className="min-w-0 flex-1 text-base font-normal wrap-anywhere">{r.item}</FieldLabel>
+              <FieldLabel htmlFor={'missing-' + r.row} className="min-w-0 flex-1 text-base font-normal wrap-anywhere">{r.item || NO_ITEM}</FieldLabel>
               <Input id={'missing-' + r.row} className="h-11 w-16 shrink-0 text-center text-base md:text-base" inputMode="decimal" autoComplete="off" maxLength={6} value={missing.get(r.row)}
                 onFocus={(e) => e.target.select()} onChange={(e) => setMissing(new Map(missing).set(r.row, e.target.value))} />
               <span className="w-12 shrink-0 text-sm text-muted-foreground tabular-nums">of {r.qty}</span>
