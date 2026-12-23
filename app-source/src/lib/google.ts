@@ -17,6 +17,7 @@ export type Row = {
   paid: string | null // what the sheet says, or null when it has no Paid column
   pickedAt: string | null // the same for Picked up at
   missing: number | null // how many ran out and won't be in the order, or null without that column
+  paper: string // which picture on the Paper tab this was typed in from
 }
 export type Field = 'packed' | 'picked' | 'paid' | 'missing'
 export type Value = boolean | string | number // true or false for a tick, words for Paid, how many for Missing
@@ -55,8 +56,8 @@ declare global {
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file' // only files the person picks, not all their sheets
 const FIRST_ROW = 5 // columns: time, customer, phone, item, qty, packed, picked up, notes, needs checking, paid, picked up at. Headings are in the row above.
-const HEADINGS = ['pickup time', 'customer', 'phone', 'item', 'qty', 'packed', 'picked up', 'notes', 'needs checking', 'paid', 'picked up at', 'missing']
-const COLUMN = { time: 'A', customer: 'B', phone: 'C', item: 'D', qty: 'E', packed: 'F', picked: 'G', notes: 'H', check: 'I', paid: 'J', pickedAt: 'K', missing: 'L' }
+const HEADINGS = ['pickup time', 'customer', 'phone', 'item', 'qty', 'packed', 'picked up', 'notes', 'needs checking', 'paid', 'picked up at', 'missing', 'paper']
+const COLUMN = { time: 'A', customer: 'B', phone: 'C', item: 'D', qty: 'E', packed: 'F', picked: 'G', notes: 'H', check: 'I', paid: 'J', pickedAt: 'K', missing: 'L', paper: 'M' }
 const SHEET_ID = /^[\w-]{25,}$/
 
 // Browsers can refuse storage, for example in private tabs. The page still works, it just forgets.
@@ -233,23 +234,23 @@ async function api(path: string, body?: unknown) {
 export const keyOf = (r: Pick<Row, 'time' | 'customer' | 'phone' | 'item' | 'qty' | 'notes'>) => JSON.stringify([r.time, r.customer, r.phone, r.item, r.qty, r.notes])
 const read = async () => (await readAll()).rows
 async function readAll() {
-  const data = await api('/Orders!A' + (FIRST_ROW - 1) + ':L')
+  const data = await api('/Orders!A' + (FIRST_ROW - 1) + ':M')
   const [headings = [], ...lines] = (data.values ?? []) as unknown[][]
   const found = HEADINGS.map((name, n) => String(headings[n] ?? '').trim().toLowerCase() === name)
-  const [hasPaid, hasPickedAt, hasMissing] = found.slice(9)
+  const [hasPaid, hasPickedAt, hasMissing, hasPaper] = found.slice(9)
   const all = lines.map((v, i): Row => {
-    const c = Array.from({ length: 12 }, (_, n) => String(v[n] ?? ''))
+    const c = Array.from({ length: 13 }, (_, n) => String(v[n] ?? ''))
     const r = {
       row: FIRST_ROW + i, key: '', time: c[0].trim(), customer: c[1].trim(), phone: c[2].trim(), item: c[3].trim(), qty: c[4].trim(),
-      packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(), paid: hasPaid ? c[9].trim() : null, pickedAt: hasPickedAt ? c[10].trim() : null, missing: hasMissing ? parseFloat(c[11]) || 0 : null,
+      packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(), paid: hasPaid ? c[9].trim() : null, pickedAt: hasPickedAt ? c[10].trim() : null, missing: hasMissing ? parseFloat(c[11]) || 0 : null, paper: hasPaper ? c[12].trim() : '',
     }
     return { ...r, key: keyOf(r) }
   })
   const rows = all.filter((r) => r.customer || r.item)
   // Rows with nothing in them: first the ones under the orders, then gaps in between.
   const last = rows.at(-1)?.row ?? 0
-  const empty = all.filter((r) => ![r.time, r.customer, r.phone, r.item, r.qty, r.notes, r.check, r.paid, r.pickedAt, r.missing].some(Boolean)).map((r) => r.row)
-  return { all, rows, empty: [...empty.filter((n) => n > last), ...empty.filter((n) => n < last)], asExpected: found.slice(0, 9).every(Boolean), hasPaid, hasPickedAt, hasMissing }
+  const empty = all.filter((r) => ![r.time, r.customer, r.phone, r.item, r.qty, r.notes, r.check, r.paid, r.pickedAt, r.missing, r.paper].some(Boolean)).map((r) => r.row)
+  return { all, rows, empty: [...empty.filter((n) => n > last), ...empty.filter((n) => n < last)], asExpected: found.slice(0, 9).every(Boolean), hasPaid, hasPickedAt, hasMissing, hasPaper }
 }
 async function write(changes: Change[]) {
   const rows = await read()
@@ -274,14 +275,14 @@ async function write(changes: Change[]) {
 }
 
 /** What the sheet stores: numbers for times and amounts, so they still sort and add up there. */
-export type Cells = { time: string | number; customer: string; phone: string; item: string; qty: string | number; packed: boolean; picked: boolean; notes: string; check: string; paid: string; pickedAt: string; missing: number | '' }
-export const rowCells = (r: Row): Cells => ({ time: timeCell(r.time), customer: r.customer, phone: r.phone, item: r.item, qty: amountCell(r.qty), packed: r.packed, picked: r.picked, notes: r.notes, check: r.check, paid: r.paid ?? '', pickedAt: r.pickedAt ?? '', missing: r.missing || '' })
+export type Cells = { time: string | number; customer: string; phone: string; item: string; qty: string | number; packed: boolean; picked: boolean; notes: string; check: string; paid: string; pickedAt: string; missing: number | ''; paper: string }
+export const rowCells = (r: Row): Cells => ({ time: timeCell(r.time), customer: r.customer, phone: r.phone, item: r.item, qty: amountCell(r.qty), packed: r.packed, picked: r.picked, notes: r.notes, check: r.check, paid: r.paid ?? '', pickedAt: r.pickedAt ?? '', missing: r.missing || '', paper: r.paper })
 /** `was` and `key` are the row's key before and after. Without `key` the row is emptied. */
 export type RowChange = { row: number; was: string; key?: string; cells: Partial<Cells> }
 export type NewRow = { cells: Cells; key: string; row?: number } // row: where it goes if that one is still empty
 export type Plan = { change: RowChange[]; add: NewRow[] }
 
-const NOTHING: Cells = { time: '', customer: '', phone: '', item: '', qty: '', packed: false, picked: false, notes: '', check: '', paid: '', pickedAt: '', missing: '' }
+const NOTHING: Cells = { time: '', customer: '', phone: '', item: '', qty: '', packed: false, picked: false, notes: '', check: '', paid: '', pickedAt: '', missing: '', paper: '' }
 const SPREAD = 12 // so two phones adding at the same moment rarely start on the same row, without leaving big gaps in the sheet
 let watched: { added: NewRow; at: number }[] = []
 let unsure = (_text: string) => {}
@@ -311,7 +312,7 @@ export async function saveEdit(plan: (rows: Row[]) => Plan) {
   const { change, add } = plan(before)
   if (!change.length && !add.length) return before
   const put = (row: number, cells: Partial<Cells>) => (Object.keys(cells) as (keyof Cells)[])
-    .filter((name) => name === 'paid' ? sheet.hasPaid : name === 'pickedAt' ? sheet.hasPickedAt : name === 'missing' ? sheet.hasMissing : true)
+    .filter((name) => name === 'paid' ? sheet.hasPaid : name === 'pickedAt' ? sheet.hasPickedAt : name === 'missing' ? sheet.hasMissing : name === 'paper' ? sheet.hasPaper : true)
     .map((name) => ({ range: 'Orders!' + COLUMN[name] + row, values: [[cells[name]!]] }))
   const send = async (data: ReturnType<typeof put>) => { await api(':batchUpdate', { valueInputOption: 'RAW', data }) }
   const settle = (rows: NewRow[]) => {
@@ -382,6 +383,22 @@ function missedRows(change: RowChange[], before: Row[], { all, rows: after }: { 
     repair.push({ row: c.row, cells: Object.fromEntries(names.map((n) => [n, old[n]])) })
   }
   return { repair, unsure: [...new Set(gone.filter((r) => !found.has(r)).map((r) => r.customer || 'the order without a name'))] }
+}
+/** One picture from the Paper tab, or null when there is none. It is never stored, and only a plain picture is let through. */
+export async function getPaper(id: string): Promise<string | null> {
+  try {
+    const ids = ((await api('/Paper!A1:A')).values ?? []) as unknown[][]
+    const at = ids.flatMap((r, i) => (String(r[0] ?? '').trim() === id ? [i + 1] : []))
+    if (at.length !== 1) return null
+    const [cells = []] = ((await api(`/Paper!A${at[0]}:F${at[0]}`)).values ?? []) as unknown[][]
+    const [found, ...parts] = cells.map((c) => String(c).trim())
+    const picture = parts.join('')
+    // The tab may have been sorted in between, and another customer's picture must never be shown.
+    return found === id && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(picture) ? picture : null
+  } catch (e) {
+    if (/HTTP 400/.test((e as Error).message)) return null // there is no such tab
+    throw e
+  }
 }
 export async function getOrders() {
   if (offered) { update({ gate: { kind: 'other-sheet' } }); throw new Error('SIGN_IN') }

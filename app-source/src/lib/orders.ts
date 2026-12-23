@@ -14,6 +14,7 @@ export type Order = {
   gone: boolean // everything picked up
   check: boolean // someone needs to check the handwriting
   paid: string | null // Paid, Unpaid, anything else the sheet says, '' when nobody wrote it down, or null without a Paid column
+  papers: string[] // pictures of the handwriting
   pickedAt: string // the latest time anything in it was picked up, '' when not known
 }
 /** Where an order is. It is always in exactly one place. */
@@ -67,7 +68,7 @@ export function groupOrders(rows: Row[]): Order[] {
     // A phone number written on only some of an order's rows must not split it into two cards.
     const known = phones.get(who(r))
     const k = who(r) + (digits(r) || (r.customer && known?.size === 1 ? [...known][0] : ''))
-    const o = map.get(k) ?? { k, time: r.time, at: sortTime(r.time), customer: r.customer || 'No name', phone: '', items: [], left: [], gone: false, check: false, paid: null, pickedAt: '' }
+    const o = map.get(k) ?? { k, time: r.time, at: sortTime(r.time), customer: r.customer || 'No name', phone: '', items: [], left: [], gone: false, check: false, paid: null, papers: [], pickedAt: '' }
     o.items.push(r)
     o.phone ||= r.phone
     map.set(k, o)
@@ -78,6 +79,7 @@ export function groupOrders(rows: Row[]): Order[] {
     o.gone = o.items.every((x) => x.picked)
     o.check = o.items.some((x) => x.check)
     o.paid = payment(o.items)
+    o.papers = [...new Set(o.items.map((x) => x.paper).filter(Boolean))]
     o.pickedAt = o.items.filter((x) => x.picked && x.pickedAt).map((x) => x.pickedAt!).sort((a, b) => minutes(a) - minutes(b)).at(-1) ?? ''
   })
   return orders

@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeftIcon, CheckCheckIcon, CircleUserRoundIcon, FileSpreadsheetIcon, InfoIcon, ListChecksIcon, LogOutIcon, PlusIcon, SearchIcon, SearchXIcon, ShieldCheckIcon, ShoppingBagIcon, SigmaIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
+import { ArrowLeftIcon, CheckCheckIcon, CircleHelpIcon, CircleUserRoundIcon, FileSpreadsheetIcon, InfoIcon, ListChecksIcon, LogOutIcon, PlusIcon, SearchIcon, SearchXIcon, ShieldCheckIcon, ShoppingBagIcon, SigmaIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -20,6 +20,8 @@ import { fly, glide, highlight } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { OrderCard, TotalCard, type Actions } from '@/screens/order-cards'
 import { OrderForm } from '@/screens/order-form'
+import { Guide, guideIsNew } from '@/screens/guide'
+import { Paper } from '@/screens/paper'
 import { RunOut } from '@/screens/run-out'
 import { Gatekeeper, Intro, Message } from '@/screens/sign-in'
 
@@ -71,6 +73,8 @@ export default function App() {
   const [open, setOpen] = useState('')
   // Orders finished on this screen wait while a ring fills. Then they fly to their next place.
   const [keep, setKeep] = useState<ReadonlySet<string>>(new Set())
+  const [guide, setGuide] = useState(guideIsNew)
+  const [paper, setPaper] = useState<Order | null>(null)
   const [runOut, setRunOut] = useState<Order | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   // The last tick of an order isn't saved until someone confirms the order. So no other phone sees it as ready before that,
@@ -152,6 +156,7 @@ export default function App() {
     setPaid: (order, paid) => save(order, [[order.items, 'paid', paid]], order.customer + ' is marked ' + paid.toLowerCase()),
     moveBack: (order) => save(order, [[order.items, order.gone ? 'picked' : 'packed', false]], order.customer + ' is moved back'),
     edit: (order) => edit(order),
+    seePaper: setPaper,
     runOut: (order) => { unsay(); setRunOut(order) },
   }
 
@@ -230,6 +235,7 @@ export default function App() {
             {signedIn && sheetLink && <DropdownMenuItem id="open-sheet" className="h-11" render={<a href={sheetLink} target="_blank" rel="noopener noreferrer" />}><FileSpreadsheetIcon />Open Google Sheet</DropdownMenuItem>}
           </>
         )}
+        {signedIn && <DropdownMenuItem id="help" className="h-11" onClick={() => setGuide(true)}><CircleHelpIcon />How it works</DropdownMenuItem>}
         <DropdownMenuItem className="h-11" render={<a href="./about.html" />}><InfoIcon />About</DropdownMenuItem>
         <DropdownMenuItem className="h-11" render={<a href="./privacy.html" />}><ShieldCheckIcon />Privacy</DropdownMenuItem>
       </DropdownMenuContent>
@@ -335,6 +341,8 @@ export default function App() {
           ))}
         </nav>
       )}
+      {paper && <Paper order={paper} close={() => setPaper(null)} />}
+      {guide && !gate && <Guide close={() => setGuide(false)} />}
       {runOut && <RunOut order={runOut} held={can.held} close={() => setRunOut(null)} done={(steps, text) => { save(runOut, steps, text); release(runOut.items) }} />}
       {draft && <OrderForm draft={draft} setDraft={setDraft} orders={all} hasPaid={!all.length || all.some((o) => o.paid !== null)} onSaved={saved} />}
       <Toaster position={mobile ? 'bottom-center' : 'bottom-right'} mobileOffset={mobile ? { bottom: 'calc(4.75rem + env(safe-area-inset-bottom))' } : undefined}

@@ -1,4 +1,4 @@
-import { BanknoteIcon, CheckCheckIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, EllipsisVerticalIcon, PackageXIcon, PencilIcon, PhoneIcon, TriangleAlertIcon, Undo2Icon } from 'lucide-react'
+import { BanknoteIcon, CheckCheckIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, EllipsisVerticalIcon, FileImageIcon, PackageXIcon, PencilIcon, PhoneIcon, TriangleAlertIcon, Undo2Icon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
@@ -21,6 +21,7 @@ export type Actions = {
   moveBack: (order: Order) => void
   edit: (order: Order) => void
   runOut: (order: Order) => void
+  seePaper: (order: Order) => void
 }
 
 const Done = ({ children }: { children: string }) => <Badge variant="secondary"><CheckIcon />{children}</Badge>
@@ -63,6 +64,7 @@ function More({ order, stage, leaving, can }: { order: Order; stage: Stage; leav
       <DropdownMenuContent align="end" className="w-auto min-w-48">
         <DropdownMenuItem className="h-11" onClick={() => can.edit(order)}><PencilIcon />Edit order</DropdownMenuItem>
         {stage !== 'gone' && order.items[0].missing !== null && <DropdownMenuItem className="h-11" onClick={() => can.runOut(order)}><PackageXIcon />Something ran out</DropdownMenuItem>}
+        {order.papers.length > 0 && <DropdownMenuItem className="h-11" onClick={() => can.seePaper(order)}><FileImageIcon />See the paper</DropdownMenuItem>}
         {phone && <DropdownMenuItem className="h-11" render={<a href={'tel:' + phone.replace(/[^\d+]/g, '')} />}><PhoneIcon />Call {phone}</DropdownMenuItem>}
         {paid !== null && <DropdownMenuItem className="h-11" onClick={() => can.setPaid(order, paid === 'Paid' ? 'Unpaid' : 'Paid')}><BanknoteIcon />Mark as {paid === 'Paid' ? 'unpaid' : 'paid'}</DropdownMenuItem>}
         {stage === 'pack' && <DropdownMenuItem className="h-11" onClick={() => can.confirmPickedUp(order, false)}><CheckCheckIcon />Move to Picked up</DropdownMenuItem>}

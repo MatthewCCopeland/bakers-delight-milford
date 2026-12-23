@@ -43,7 +43,7 @@ function makePlan(d: Draft, first: Draft, names: Map<string, string>, removed: R
   const base = d.order?.items[0]
   const fresh = live.filter((i) => !i.from).map((i) => {
     const r = { time: base?.time ?? '', customer: base?.customer ?? words(d.customer), phone: d.order?.phone ?? words(d.phone), ...shared, item: itemName(i.item), qty: amount(i.qty), notes: words(i.notes) }
-    return { key: keyOf(r), cells: { ...r, time: timeCell(r.time), qty: amountCell(amount(i.qty)), packed: false, picked: false, check: '', paid: d.paid, pickedAt: '', missing: '' as const } }
+    return { key: keyOf(r), cells: { ...r, time: timeCell(r.time), qty: amountCell(amount(i.qty)), packed: false, picked: false, check: '', paid: d.paid, pickedAt: '', missing: '' as const, paper: d.order?.papers.length === 1 ? d.order.papers[0] : '' } }
   })
 
   return (rows: Row[]): Plan => {
