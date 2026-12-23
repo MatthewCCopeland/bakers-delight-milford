@@ -1,0 +1,301 @@
+// Google sign-in, and reading and ticking the "Orders" tab through the Sheets API. No screens in here.
+import { GOOGLE_CLIENT_ID } from '@/config'
+
+export type Row = {
+  row: number
+  key: string
+  time: string
+  customer: string
+  phone: string
+  item: string
+  qty: string
+  packed: boolean
+  picked: boolean
+  notes: string
+  check: string
+}
+export type Field = 'packed' | 'picked'
+export type Change = { row: number; key: string; field: Field; value: boolean }
+
+/** What stands between this person and the orders, if anything. */
+export type Gate =
+  | { kind: 'first'; problem?: string } // never signed in here: show the intro
+  | { kind: 'renew'; problem?: string } // the hour is up
+  | { kind: 'choose' } // signed in, but Google won't open the sheet for this account
+  | { kind: 'no-link' }
+  | { kind: 'other-sheet' } // the link names a different sheet from the one this device uses
+  | { kind: 'setup' }
+export type Session = { gate: Gate | null; email: string | null; signedIn: boolean }
+
+type TokenResponse = { access_token: string; expires_in: number; error?: string }
+type TokenClient = { requestAccessToken: (o: { prompt: string; login_hint?: string }) => void }
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        oauth2: {
+          hasGrantedAllScopes: (r: TokenResponse, scope: string) => boolean
+          initTokenClient: (o: {
+            client_id: string
+            scope: string
+            include_granted_scopes: boolean
+            callback: (r: TokenResponse) => void
+            error_callback: (e: { type: string }) => void
+          }) => TokenClient
+        }
+      }
+    }
+  }
+}
+
+const SCOPE = 'https://www.googleapis.com/auth/drive.file' // only files the person picks, not all their sheets
+const FIRST_ROW = 5 // columns: time, customer, phone, item, qty, packed, picked up, notes, needs checking
+const COLUMN: Record<Field, string> = { packed: 'F', picked: 'G' }
+const SHEET_ID = /^[\w-]{25,}$/
+
+// Browsers can refuse storage, for example in private tabs. The page still works, it just forgets.
+const area = (session: boolean) => (session ? sessionStorage : localStorage)
+function load(key: string, session = false) {
+  try { return area(session).getItem(key) } catch { return null }
+}
+function save(key: string, value: string | null, session = false) {
+  try {
+    if (value === null) area(session).removeItem(key)
+    else area(session).setItem(key, value)
+  } catch { /* nothing to do */ }
+}
+
+// ---- addresses ----
+// The staff link is .../#SHEET_ID. It is remembered on this device.
+const hash = location.hash.slice(1)
+const isAnswer = /(^|&)state=/.test(hash)
+const here = location.origin + location.pathname.replace(/index\.html$/, '')
+// Google only returns to the main address, so a copy of the app in a folder is handed its answer by the main one.
+const [, home, folder] = /^(.*?\/)(next\/)?$/.exec(here) ?? [here, here, undefined]
+const back = load('back', true)
+export const handingOver = !!(back && isAnswer && !folder && /^[a-z]+\/$/.test(back))
+if (handingOver) {
+  save('back', null, true)
+  location.replace(back + location.hash)
+}
+
+const remembered = load('sheet')
+// A link must not quietly move a device to someone else's sheet, so a different one has to be confirmed.
+const offered = SHEET_ID.test(hash) && remembered && remembered !== hash ? hash : null
+const sheetId = SHEET_ID.test(hash) && !offered ? hash : remembered
+if (sheetId && !remembered) save('sheet', sheetId)
+export function answerOtherSheet(open: boolean) {
+  if (open) for (const key of ['token', 'chosen', 'tried']) save(key, null)
+  if (open) save('sheet', offered)
+  history.replaceState(null, '', here + '#' + (open ? offered : remembered))
+  location.reload()
+}
+
+// ---- session ----
+type Token = { value: string; until: number }
+let token: Token | null = null
+let session: Session = { gate: null, email: load('email'), signedIn: false }
+const listeners = new Set<() => void>()
+export const getSession = () => session
+export function onSession(fn: () => void) {
+  listeners.add(fn)
+  return () => { listeners.delete(fn) }
+}
+function update(change: Partial<Session>) {
+  session = { ...session, ...change }
+  listeners.forEach((fn) => fn())
+}
+
+// Google's pass lasts an hour. It is kept on this device so closing or reloading the page doesn't mean signing in again.
+function readToken() {
+  try { token = JSON.parse(load('token') ?? 'null') ?? token } catch { /* keep what we have */ }
+}
+const valid = () => !!token && token.until > Date.now()
+const chosen = () => !!sheetId && load('chosen') === sheetId
+function keepToken(value: string, seconds: number) {
+  token = { value, until: Date.now() + (seconds - 60) * 1000 }
+  save('token', JSON.stringify(token))
+  save('chosen', sheetId)
+  update({ gate: null, signedIn: true })
+  void rememberEmail(value)
+}
+async function rememberEmail(value: string) {
+  try {
+    const res = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', { headers: { Authorization: 'Bearer ' + value } })
+    const email = res.ok ? (await res.json()).user?.emailAddress : null
+    if (email && token?.value === value) { save('email', email); update({ email }) }
+  } catch { /* only means Google may ask which account next time */ }
+}
+function expire() {
+  token = null
+  save('token', null)
+  const problem = session.gate && 'problem' in session.gate ? session.gate.problem : undefined
+  update({ gate: { kind: chosen() ? 'renew' : 'first', problem }, signedIn: false })
+}
+
+// ---- signing in ----
+function goToGoogle(options: Record<string, string>) { // leaves this page, and comes back with the answer after the # in the address
+  const state = crypto.randomUUID()
+  save('state', state, true)
+  save('back', folder ?? null, true)
+  location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+    client_id: GOOGLE_CLIENT_ID, redirect_uri: home, response_type: 'token', scope: SCOPE, state, ...options,
+  }))
+}
+function chooseSheet(otherAccount: boolean) {
+  // If Google shows an error after the choice, the choice may still have counted, so the next try skips the choosing.
+  save('tried', sheetId)
+  goToGoogle({ prompt: otherAccount ? 'consent select_account' : 'consent', trigger_onepick: 'true', file_ids: sheetId! })
+}
+let client: TokenClient | null = null
+let asking = false
+let autoFailed = false
+let waiting: (() => void)[] = []
+let signedInAgain = () => {}
+export const onSignedIn = (fn: () => void) => { signedInAgain = fn }
+
+// Close to the end of the hour, with nobody using the screen, a trip to Google and back keeps a counter tablet signed in.
+let silentFailed = false
+export function renewQuietly() {
+  if (silentFailed || !chosen() || !token || token.until - Date.now() > 120000) return
+  goToGoogle({ prompt: 'none', ...(session.email && { login_hint: session.email }) })
+}
+
+export function signIn(auto = false) {
+  const other = session.gate?.kind === 'choose'
+  if (other || (!chosen() && load('tried') !== sheetId)) { chooseSheet(other); return }
+  // From here Google's window must open straight from a tap, or phones block it.
+  const oauth = window.google?.accounts?.oauth2
+  const problem = (text: string) => {
+    asking = false
+    autoFailed = true
+    if (!valid()) update({ gate: { kind: chosen() ? 'renew' : 'first', problem: text } })
+  }
+  if (!oauth) { if (!auto) problem('Google sign-in is still loading. Try again in a moment.'); return }
+  client ??= oauth.initTokenClient({
+    client_id: GOOGLE_CLIENT_ID, scope: SCOPE, include_granted_scopes: false,
+    callback: (r) => {
+      if (r.error || !oauth.hasGrantedAllScopes(r, SCOPE)) { problem('Google didn’t give this app access to the order sheet. Try again and allow it.'); return }
+      asking = autoFailed = false
+      keepToken(r.access_token, r.expires_in)
+      waiting.splice(0).forEach((go) => go())
+      signedInAgain()
+    },
+    error_callback: (e) => problem(e.type === 'popup_failed_to_open'
+      ? 'Your browser blocked the Google window. Allow pop-ups for this page, then try again.'
+      : 'Google’s window closed before you finished. Try again.'),
+  })
+  asking = true
+  // Naming the account lets Google skip its account list, so a repeat sign-in opens and closes by itself.
+  client.requestAccessToken({ prompt: '', ...(session.email && { login_hint: session.email }) })
+}
+const SIGNED_IN_KEYS = ['token', 'email', 'chosen', 'tried']
+export function signOut() {
+  SIGNED_IN_KEYS.forEach((key) => save(key, null))
+  location.reload()
+}
+
+// ---- the sheet ----
+async function api(path: string, body?: unknown) {
+  if (!valid()) throw new Error('SIGN_IN')
+  const stop = new AbortController()
+  const timer = setTimeout(() => stop.abort(), 20000)
+  try {
+    const res = await fetch('https://sheets.googleapis.com/v4/spreadsheets/' + sheetId + '/values' + path, {
+      method: body ? 'POST' : 'GET', cache: 'no-store', signal: stop.signal,
+      headers: { Authorization: 'Bearer ' + token!.value, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+    if (res.ok) return await res.json()
+    const text = await res.text()
+    if (res.status === 401) { expire(); throw new Error('SIGN_IN') }
+    if (/SERVICE_DISABLED/.test(text)) { update({ gate: { kind: 'setup' } }); throw new Error('NO_ACCESS') }
+    if ((res.status === 403 && !/rate|quota/i.test(text)) || res.status === 404) {
+      save('chosen', null)
+      save('tried', null)
+      update({ gate: { kind: 'choose' } })
+      throw new Error('NO_ACCESS')
+    }
+    throw new Error('HTTP ' + res.status)
+  } finally { clearTimeout(timer) }
+}
+const rowKey = (c: string[]) => JSON.stringify([0, 1, 2, 3, 4, 7].map((i) => c[i].trim()))
+async function read(): Promise<Row[]> {
+  const data = await api('/Orders!A' + FIRST_ROW + ':I')
+  return ((data.values ?? []) as unknown[][]).map((v, i) => {
+    const c = Array.from({ length: 9 }, (_, n) => String(v[n] ?? ''))
+    return {
+      row: FIRST_ROW + i, key: rowKey(c), time: c[0].trim(), customer: c[1].trim(), phone: c[2].trim(), item: c[3].trim(), qty: c[4].trim(),
+      packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(),
+    }
+  }).filter((r) => r.customer || r.item)
+}
+async function write(changes: Change[]) {
+  const rows = await read()
+  // Find every row by its contents first, so a tick lands correctly even if the sheet was re-sorted.
+  const cells = changes.map((ch) => {
+    let hit = rows.find((r) => r.row === ch.row && r.key === ch.key)
+    if (!hit) {
+      const same = rows.filter((r) => r.key === ch.key)
+      if (same.length !== 1) throw new Error('LIST_CHANGED')
+      hit = same[0]
+    }
+    return { row: hit.row, key: ch.key, range: 'Orders!' + COLUMN[ch.field] + hit.row, values: [[ch.value]] }
+  })
+  await api(':batchUpdate', { valueInputOption: 'RAW', data: cells.map((c) => ({ range: c.range, values: c.values })) })
+  const fresh = await read()
+  if (!cells.every((c) => fresh.some((r) => r.row === c.row && r.key === c.key))) throw new Error('LIST_CHANGED')
+  return fresh
+}
+export async function getOrders() {
+  if (offered) { update({ gate: { kind: 'other-sheet' } }); throw new Error('SIGN_IN') }
+  if (!sheetId) { update({ gate: { kind: 'no-link' } }); throw new Error('SIGN_IN') }
+  if (!valid()) { expire(); throw new Error('SIGN_IN') }
+  const rows = await read()
+  if (session.gate?.kind === 'choose' || session.gate?.kind === 'setup') update({ gate: null })
+  return rows
+}
+// A tick made after the hourly sign-in runs out waits, stays on screen, and saves once they sign in again.
+export async function saveTicks(changes: Change[]) {
+  for (;;) {
+    if (!valid()) { expire(); await new Promise<void>((go) => waiting.push(go)) }
+    try { return await write(changes) } catch (e) { if ((e as Error).message !== 'SIGN_IN') throw e }
+  }
+}
+
+// ---- starting up ----
+/** Returns false when the page is about to leave for Google, so nothing should be drawn. */
+export function start() {
+  if (handingOver) return false
+  readToken()
+  let answered = false
+  if (isAnswer) {
+    const r = new URLSearchParams(hash)
+    history.replaceState(null, '', here + (sheetId ? '#' + sheetId : ''))
+    if (r.get('state') === load('state', true)) {
+      answered = true
+      const value = r.get('access_token')
+      silentFailed = !value
+      if (value) { save('tried', null); keepToken(value, Number(r.get('expires_in'))) }
+    }
+    save('state', null, true)
+  }
+  // Opened again after the hour is up: Google can usually renew the sign-in without showing anything.
+  if (chosen() && !valid() && !answered && !offered) {
+    goToGoogle({ prompt: 'none', ...(session.email && { login_hint: session.email }) })
+    return false
+  }
+  if (valid()) update({ signedIn: true })
+  addEventListener('storage', (e) => {
+    if (e.key === 'token' && e.newValue) readToken() // signed in again in another tab
+    // Signed out in another tab: 'chosen' only goes when someone signs out or loses access. Start again with nothing on screen.
+    if (e.key === null || (e.key === 'chosen' && !e.newValue)) { token = null; location.reload() }
+  })
+  // Any button tapped in the last five minutes of the hour, or after it, also renews the sign-in.
+  document.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest('button,label')
+    if (!b || b.closest('[data-no-renew]') || asking || autoFailed || !chosen() || session.gate?.kind === 'choose') return
+    if (!token || token.until - Date.now() < 300000) signIn(true)
+  }, true)
+  return true
+}

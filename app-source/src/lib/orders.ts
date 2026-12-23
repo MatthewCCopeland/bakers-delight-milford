@@ -1,0 +1,169 @@
+// Turns the sheet's rows into orders, and keeps the list on screen in step with the sheet.
+import { PICKUP_DAY, TIME_ZONE } from '@/config'
+import { getOrders, onSignedIn, renewQuietly, saveTicks, getSession, onSession, type Change, type Field, type Row } from '@/lib/google'
+
+export type Order = {
+  k: string
+  time: string
+  at: number
+  customer: string
+  phone: string
+  items: Row[]
+  left: Row[] // not packed yet
+  gone: boolean // everything picked up
+  check: boolean // someone needs to check the handwriting
+}
+export type Total = { k: string; name: string; all: number; packed: number; lines: { row: Row; order: Order }[] }
+
+export function minutes(t: string) {
+  const m = /^(\d{1,2})(?:[:.](\d{2}))?(?::\d{2})?\s*([ap])?\.?m?\.?$/i.exec(t)
+  if (!m) return 9999
+  const p = (m[3] ?? '').toLowerCase()
+  let h = +m[1]
+  if (p === 'p' && h < 12) h += 12
+  if (p === 'a' && h === 12) h = 0
+  return h * 60 + +(m[2] ?? 0)
+}
+export const num = (q: string) => parseFloat(q) || 0
+export const plural = (n: number, w: string) => n + ' ' + w + (n === 1 ? '' : 's')
+export const units = (rows: Row[]) => rows.reduce((n, r) => n + num(r.qty), 0)
+
+/** Minutes since midnight on the pickup day, or null on any other day. */
+export function clock() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date())
+  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]))
+  return `${p.year}-${p.month}-${p.day}` === PICKUP_DAY ? +p.hour * 60 + +p.minute : null
+}
+
+export function groupOrders(rows: Row[]): Order[] {
+  const who = (r: Row) => JSON.stringify([r.time, r.customer.toLowerCase().replace(/\s+/g, ' ')])
+  const digits = (r: Row) => r.phone.replace(/\D/g, '')
+  const phones = new Map<string, Set<string>>()
+  rows.forEach((r) => { if (digits(r)) phones.set(who(r), (phones.get(who(r)) ?? new Set()).add(digits(r))) })
+  const map = new Map<string, Order>()
+  rows.forEach((r) => {
+    // A phone number written on only some of an order's rows must not split it into two cards.
+    const known = phones.get(who(r))
+    const k = who(r) + (digits(r) || (r.customer && known?.size === 1 ? [...known][0] : ''))
+    const o = map.get(k) ?? { k, time: r.time, at: minutes(r.time), customer: r.customer || 'No name', phone: '', items: [], left: [], gone: false, check: false }
+    o.items.push(r)
+    o.phone ||= r.phone
+    map.set(k, o)
+  })
+  const orders = [...map.values()].sort((a, b) => a.at - b.at || a.customer.localeCompare(b.customer))
+  orders.forEach((o) => {
+    o.left = o.items.filter((x) => !x.packed && !x.picked)
+    o.gone = o.items.every((x) => x.picked)
+    o.check = o.items.some((x) => x.check)
+  })
+  return orders
+}
+
+export function totalUp(orders: Order[]): Total[] {
+  const map = new Map<string, Total>()
+  orders.forEach((order) => order.items.forEach((row) => {
+    const k = row.item.toLowerCase()
+    const t = map.get(k) ?? { k, name: row.item, all: 0, packed: 0, lines: [] }
+    t.all += num(row.qty)
+    if (row.packed || row.picked) t.packed += num(row.qty)
+    t.lines.push({ row, order })
+    map.set(k, t)
+  }))
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export function matches(o: Order, q: string) {
+  const digits = q.replace(/\s/g, '')
+  return (o.customer + ' ' + o.items.map((x) => x.item).join(' ')).toLowerCase().includes(q)
+    || (/^\+?\d+$/.test(digits) && o.phone.replace(/\s/g, '').includes(digits))
+}
+
+// ---- the live list ----
+export type List = { orders: Order[] | null; message: string; upToDate: string }
+let list: List = { orders: null, message: '', upToDate: '' }
+let rows: Row[] | null = null
+let busy = false
+let loading = false
+let stamp = 0
+const queue: Change[][] = []
+const listeners = new Set<() => void>()
+export const getList = () => list
+export function onList(fn: () => void) {
+  listeners.add(fn)
+  return () => { listeners.delete(fn) }
+}
+function publish(change: Partial<List> = {}) {
+  // Ticks that are not saved yet stay on screen over whatever the sheet last said.
+  const shown = rows?.map((r) => {
+    const o = { ...r }
+    queue.flat().forEach((c) => { if (c.row === r.row && c.key === r.key) o[c.field] = c.value })
+    return o
+  })
+  list = { ...list, ...change, orders: shown ? groupOrders(shown) : null }
+  listeners.forEach((fn) => fn())
+}
+function accept(fresh: Row[]) {
+  rows = fresh
+  return { upToDate: new Date().toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' }) }
+}
+function explain(e: unknown) {
+  const m = (e as Error)?.message ?? ''
+  if (/SIGN_IN|NO_ACCESS/.test(m)) return '' // the sign-in panel says what to do
+  if (/LIST_CHANGED/.test(m)) return 'The sheet was changed by someone else. The list is now up to date, so please tick that again.'
+  return 'Can’t reach the order list. Check the internet connection.'
+}
+export async function refresh() {
+  if (busy || loading) return
+  loading = true
+  const mine = stamp
+  try {
+    const fresh = await getOrders()
+    if (mine === stamp && !busy) publish({ ...accept(fresh), message: '' })
+    if (!busy && Date.now() - lastTouch > 20000) renewQuietly()
+  } catch (e) {
+    const text = explain(e)
+    // No longer shared, or the hour is up: take names and numbers off the screen until someone signs in. Unsaved ticks stay queued.
+    if (/NO_ACCESS|SIGN_IN/.test((e as Error).message)) rows = null
+    publish({ message: text && rows ? text + ' Showing the list from ' + list.upToDate + '.' : text })
+  }
+  loading = false
+}
+let lastTouch = Date.now()
+let onFailed = () => {}
+export const whenSaveFails = (fn: () => void) => { onFailed = fn }
+export function tick(items: Row[], field: Field, value: boolean) {
+  if (!items.length) return
+  stamp++
+  queue.push(items.map((x) => ({ row: x.row, key: x.key, field, value })))
+  publish()
+  void pump()
+}
+async function pump() {
+  if (busy) return
+  busy = true
+  while (queue.length) {
+    try {
+      const fresh = await saveTicks(queue[0])
+      queue.shift()
+      publish({ ...accept(fresh), message: '' })
+    } catch (e) {
+      // Drop everything waiting: a later tick may depend on the one that failed.
+      queue.length = 0
+      onFailed()
+      const m = (e as Error).message
+      let time = {}
+      if (m === 'NO_ACCESS') rows = null
+      else try { time = accept(await getOrders()) } catch { /* keep the last list */ }
+      publish({ ...time, message: m === 'LIST_CHANGED' ? explain(e) : 'That tick may not have saved. ' + explain(e) })
+    }
+  }
+  busy = false
+}
+export function startList() {
+  onSignedIn(() => void refresh())
+  onSession(() => { if (rows && !getSession().signedIn) { rows = null; publish() } })
+  for (const type of ['pointerdown', 'keydown', 'scroll']) addEventListener(type, () => { lastTouch = Date.now() }, { passive: true })
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) void refresh() })
+  setInterval(() => { if (!document.hidden) void refresh() }, 10000)
+  void refresh()
+}
