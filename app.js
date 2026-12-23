@@ -95,11 +95,15 @@ function clock() {
   return p.year + '-' + p.month + '-' + p.day === DAY ? p.hour * 60 + +p.minute : null;
 }
 function group() {
-  const map = new Map();
-  shown().forEach(r => {
-    const k = JSON.stringify([r.time, r.customer.toLowerCase(), r.phone]);
+  const map = new Map(), all = shown(), phones = new Map();
+  const who = r => JSON.stringify([r.time, r.customer.toLowerCase().replace(/\s+/g, ' ')]), digits = r => r.phone.replace(/\D/g, '');
+  all.forEach(r => { if (digits(r)) phones.set(who(r), (phones.get(who(r)) || new Set()).add(digits(r))); });
+  all.forEach(r => {
+    // A phone number written on only some of an order's rows must not split it into two cards.
+    const known = phones.get(who(r));
+    const k = who(r) + (digits(r) || (r.customer && known && known.size === 1 ? [...known][0] : ''));
     if (!map.has(k)) map.set(k, { k, time: r.time, at: minutes(r.time), customer: r.customer || 'No name', phone: r.phone, items: [] });
-    map.get(k).items.push(r);
+    map.get(k).items.push(r); map.get(k).phone = map.get(k).phone || r.phone;
   });
   orders = [...map.values()].sort((a, b) => a.at - b.at || a.customer.localeCompare(b.customer));
   orders.forEach(o => {
@@ -139,7 +143,7 @@ function totals(q) {
   return [...m.values()].filter(t => t.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name)).map(t => {
     const on = open === t.k, left = t.n - t.p;
     return '<article><button class="top" data-act="open" data-k="' + esc(t.k) + '" aria-expanded="' + on + '"><span><strong>' + esc(t.name) + '</strong><small>' + t.p + ' of ' + t.n + ' packed</small></span>' + (left ? '<span class="pill">' + left + ' left</span>' : '<span class="pill ok">All packed</span>') + '</button><div class="bar"><i style="width:' + (t.n ? t.p / t.n * 100 : 0) + '%"></i></div>' +
-      (on ? t.lines.map(([x, o]) => item(x, o, '<span>' + esc((o.time || 'No time') + ', ' + o.customer) + '</span>')).join('') : '') + '</article>';
+      (on ? t.lines.sort((a, b) => at(a[1]) - at(b[1])).map(([x, o], i, l) => item(x, o, '<span>' + (i && l[i - 1][1] === o ? 'Same order' : esc((o.time || 'No time') + ', ' + o.customer)) + '</span>')).join('') : '') + '</article>';
   }).join('');
 }
 function put(id, html) { if ($(id).last !== html) { $(id).innerHTML = html; $(id).last = html; } }
