@@ -22,7 +22,7 @@ function ItemRow({ row, order, act, label, handover }: { row: Row; order: Order;
   const onTick = () => {
     if (row.picked) { toast('That item has been picked up. Open the order in Pickup to change it.'); return }
     const last = !row.packed && order.left.length === 1
-    act(order, [row], 'packed', !row.packed, last ? order.customer + ' is packed' : undefined)
+    act(order, [row], 'packed', !row.packed, last ? order.customer + ' is packed. Ready in Pickup' : undefined)
   }
   return (
     <Item render={<label />} data-slot="order-item" className="min-h-12 cursor-pointer flex-nowrap rounded-none border-0 border-t border-border px-4 text-base select-none">
@@ -43,7 +43,7 @@ const Call = ({ phone }: { phone: string }) => phone
 
 export function PackCard({ order, act }: { order: Order; act: Act }) {
   return (
-    <Card data-order={order.customer} className="gap-0 py-0">
+    <Card data-order={order.customer} data-flip={order.k} className="gap-0 py-0">
       <CardHeader className="min-h-14 items-center content-center">
         <CardTitle className="wrap-anywhere"><h3>{order.customer}</h3></CardTitle>
         <CardAction className="row-span-1 self-center">
@@ -82,7 +82,7 @@ export function PickupCard({ order, act, open, setOpen }: { order: Order; act: A
   const left = order.left.length
   const part = order.items.some((x) => x.picked)
   return (
-    <Card data-order={order.customer} className="gap-0 py-0">
+    <Card data-order={order.customer} data-flip={order.k} className="gap-0 py-0">
       <Collapsible open={open} onOpenChange={setOpen}>
         <FoldTrigger title={order.customer} note={plural(units(order.items), 'item') + (order.phone && ', ' + order.phone)}
           when={order.gone && order.pickedAt ? 'Picked up at ' + order.pickedAt : ''} extra={order.paid !== null && <Payment paid={order.paid} />}>

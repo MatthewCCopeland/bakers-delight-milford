@@ -115,6 +115,8 @@ function readToken() {
   try { token = JSON.parse(load('token') ?? 'null') ?? token } catch { /* keep what we have */ }
 }
 const valid = () => !!token && token.until > Date.now()
+/** The order sheet itself. The ID only ever comes from the link or this device, never from the code. */
+export const sheetLink = sheetId ? `https://docs.google.com/spreadsheets/d/${sheetId}/edit` : ''
 const chosen = () => !!sheetId && load('chosen') === sheetId
 function keepToken(value: string, seconds: number) {
   token = { value, until: Date.now() + (seconds - 60) * 1000 }

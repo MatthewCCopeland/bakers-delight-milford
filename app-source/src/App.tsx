@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { CircleUserRoundIcon, InfoIcon, ListChecksIcon, LogOutIcon, SearchIcon, SearchXIcon, ShieldCheckIcon, ShoppingBagIcon, SigmaIcon, XIcon } from 'lucide-react'
+import { flushSync } from 'react-dom'
+import { CircleUserRoundIcon, FileSpreadsheetIcon, InfoIcon, ListChecksIcon, LogOutIcon, SearchIcon, SearchXIcon, ShieldCheckIcon, ShoppingBagIcon, SigmaIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,14 +12,17 @@ import { Toaster } from '@/components/ui/sonner'
 import { Sidebar, SidebarContent, SidebarGroup, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { getSession, onSession, signOut } from '@/lib/google'
+import { getSession, onSession, sheetLink, signOut } from '@/lib/google'
 import { clock, getList, matches, onList, plural, tick, totalUp, units, whenSaveFails, type Order } from '@/lib/orders'
+import { fly, glide, highlight } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { PackCard, PickupCard, TotalCard, type Act } from '@/screens/order-cards'
 import { Gatekeeper, Intro, Message } from '@/screens/sign-in'
 
 type View = 'pack' | 'pickup' | 'totals'
 type Filter = 'todo' | 'done' | 'check'
+type Place = 'pickup' | 'todo' | 'done' // the Pickup screen, or one of the filters
+const place = (to: Place) => document.querySelector(to === 'pickup' ? '[data-screen=pickup]' : `[data-filter=${to}]`)
 const UNDO = 'undo'
 const GRID = 'grid items-start gap-4 @lg:grid-cols-2 @5xl:grid-cols-3'
 
@@ -38,7 +42,7 @@ function TimeHeading({ time, orders, view }: { time: string; orders: Order[]; vi
   const left = orders.flatMap((o) => (o.gone ? [] : o.left))
   const mins = now === null || orders[0].at === 9999 ? 99 : orders[0].at - now
   return (
-    <div className="flex items-center gap-2">
+    <div data-flip={'at ' + time} className="flex items-center gap-2">
       <h2 className="text-lg font-semibold whitespace-nowrap tabular-nums">{time || 'No pickup time'}</h2>
       {view === 'pack' && left.length > 0 && mins <= 30 && (mins < 0
         ? <Badge variant="destructive">Late</Badge>
@@ -58,17 +62,23 @@ export default function App() {
   const [filter, setFilter] = useState<Filter>('todo')
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState('')
-  // Orders finished on this screen stay where they are for a while, so nothing jumps under a finger.
+  // Orders finished on this screen stay a moment after the last tap, so nothing jumps under a finger. Then they fly to their next place.
   const [keep, setKeep] = useState<ReadonlySet<string>>(new Set())
+  const [flying, setFlying] = useState<Place[]>([])
+  const listRef = useRef<HTMLDivElement>(null)
   const touched = useRef(0)
+  const pressed = useRef(false)
   const q = useDeferredValue(search.trim().toLowerCase())
 
   useEffect(() => {
     whenSaveFails(() => toast.dismiss(UNDO))
-    const timer = setInterval(() => {
-      if (Date.now() - touched.current > 20000) setKeep((k) => (k.size ? new Set() : k))
-    }, 2000)
-    return () => clearInterval(timer)
+    const touch = (e: Event) => {
+      touched.current = Date.now()
+      if (e.type !== 'scroll') pressed.current = e.type === 'pointerdown'
+    }
+    const events = ['pointerdown', 'pointerup', 'pointercancel', 'scroll']
+    events.forEach((type) => addEventListener(type, touch, { passive: true }))
+    return () => events.forEach((type) => removeEventListener(type, touch))
   }, [])
 
   const go = (v: View, f: Filter = 'todo') => {
@@ -78,12 +88,19 @@ export default function App() {
     scrollTo(0, 0)
   }
   const act: Act = (order, rows, field, value, said) => {
-    touched.current = Date.now()
-    setKeep((k) => new Set(k).add(order.k))
-    if (field === 'picked') setOpen('')
-    tick(rows, field, value)
+    const change = (to: Parameters<typeof tick>[2]) => {
+      const settle = glide(listRef.current)
+      touched.current = Date.now()
+      flushSync(() => {
+        setKeep((k) => new Set(k).add(order.k))
+        if (field === 'picked') setOpen('')
+        tick(rows, field, to)
+      })
+      settle()
+    }
+    change(value)
     if (!said) { toast.dismiss(UNDO); return }
-    const undo = () => { touched.current = Date.now(); tick(rows, field, (r) => r[field] ?? '') } // back to what each row said before
+    const undo = () => change((r) => r[field] ?? '') // back to what each row said before
     toast(said, { id: UNDO, duration: 8000, action: { label: 'Undo', onClick: undo } })
   }
 
@@ -94,18 +111,47 @@ export default function App() {
     return { all, waiting: waiting.length, todo: todo.length, ready: waiting.length - todo.length, gone: all.length - waiting.length, check: all.filter((o) => o.check).length, units: units(todo.flatMap((o) => o.left)) }
   }, [orders])
 
+  // Whether an order belongs in the list as it is filtered now.
+  const fits = (o: Order) => filter === 'check' ? o.check : view === 'pack' ? !o.gone && (filter === 'todo') === !!o.left.length : (filter === 'done') === o.gone
+  // A search looks through every order, so nobody at the counter is missed because of a filter.
+  const shown = counts.all.filter((o) => q ? matches(o, q) : keep.has(o.k) || fits(o))
+  const leaving = q || view === 'totals' ? [] : shown.filter((o) => !fits(o))
+  const nextPlace = (o: Order): Place => view === 'pack' ? (o.left.length ? 'todo' : 'pickup') : o.gone ? 'done' : 'todo'
+  // An order counts in its new place once it has landed there.
+  const landed = (n: number, at: Place) => Math.max(0, n - leaving.filter((o) => nextPlace(o) === at).length - flying.filter((to) => to === at).length)
+
+  useEffect(() => {
+    if (!keep.size) return
+    const release = () => {
+      const settle = glide(listRef.current)
+      const flights = leaving.map((o, i) => {
+        const to = nextPlace(o)
+        const card = document.querySelector(`[data-flip="${CSS.escape(o.k)}"]`)
+        return { to, done: i < 4 ? fly(card, place(to), document.querySelector(`[data-screen=${to === 'todo' && view === 'pack' ? 'pack' : 'pickup'}] svg`), i * 80) : Promise.resolve() }
+      })
+      flushSync(() => { setKeep(new Set()); setFlying((f) => [...f, ...flights.map((x) => x.to)]) })
+      settle()
+      // A tap that lands while the list closes up would hit the wrong order.
+      const list = listRef.current
+      if (flights.length && list) { list.style.pointerEvents = 'none'; setTimeout(() => { list.style.pointerEvents = '' }, 300) }
+      flights.forEach(({ to, done }) => void done.then(() => {
+        setFlying((f) => f.filter((_, n) => n !== f.indexOf(to)))
+        highlight(place(to))
+      }))
+    }
+    const timer = setInterval(() => { if (!pressed.current && Date.now() - touched.current > 1200) release() }, 200)
+    return () => clearInterval(timer)
+  })
+
   const screens = [
     { v: 'pack', name: 'Pack', count: counts.todo, icon: ListChecksIcon },
-    { v: 'pickup', name: 'Pickup', count: counts.waiting, icon: ShoppingBagIcon },
+    { v: 'pickup', name: 'Pickup', count: landed(counts.ready, 'pickup'), icon: ShoppingBagIcon },
     { v: 'totals', name: 'Totals', count: counts.units, icon: SigmaIcon },
   ] as const
   const filters: [Filter, string, number][] = view === 'pack'
-    ? [['todo', 'To pack', counts.todo], ['done', 'Packed', counts.ready], ...(counts.check ? [['check', 'To check', counts.check] as [Filter, string, number]] : [])]
-    : [['todo', 'Waiting', counts.waiting], ['done', 'Picked up', counts.gone]]
+    ? [['todo', 'To pack', landed(counts.todo, 'todo')], ['done', 'Packed', landed(counts.ready, 'pickup')], ...(counts.check ? [['check', 'To check', counts.check] as [Filter, string, number]] : [])]
+    : [['todo', 'Waiting', landed(counts.waiting, 'todo')], ['done', 'Picked up', landed(counts.gone, 'done')]]
 
-  // A search looks through every order, so nobody at the counter is missed because of a filter.
-  const shown = counts.all.filter((o) => q ? matches(o, q)
-    : keep.has(o.k) || (filter === 'check' ? o.check : view === 'pack' ? !o.gone && (filter === 'todo') === !!o.left.length : (filter === 'done') === o.gone))
   const totals = useMemo(() => (view === 'totals' ? totalUp(counts.all).filter((t) => t.k.includes(q)) : []), [view, counts, q])
   const nothing = q ? 'Nothing matches that search'
     : !counts.all.length ? 'No orders yet'
@@ -127,6 +173,7 @@ export default function App() {
               <DropdownMenuItem id="sign-out" className="h-11" onClick={signOut}><LogOutIcon />Sign out</DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
+            {signedIn && sheetLink && <DropdownMenuItem id="open-sheet" className="h-11" render={<a href={sheetLink} target="_blank" rel="noopener noreferrer" />}><FileSpreadsheetIcon />Open Google Sheet</DropdownMenuItem>}
           </>
         )}
         <DropdownMenuItem className="h-11" render={<a href="./about.html" />}><InfoIcon />About</DropdownMenuItem>
@@ -193,13 +240,13 @@ export default function App() {
           {gate?.kind === 'first' && <Intro problem={gate.problem} />}
           {view !== 'totals' && !q && (
             <ToggleGroup variant="outline" value={[filter]} onValueChange={([f]) => f && go(view, f as Filter)} aria-label="Which orders to show">
-              {filters.map(([f, name, n]) => <ToggleGroupItem key={f} value={f} className="h-11">{name} <span className="text-muted-foreground tabular-nums">{n}</span></ToggleGroupItem>)}
+              {filters.map(([f, name, n]) => <ToggleGroupItem key={f} value={f} data-filter={f} className="h-11">{name} <span className="text-muted-foreground tabular-nums">{n}</span></ToggleGroupItem>)}
             </ToggleGroup>
           )}
           {view === 'totals' ? (
             <div className={GRID}>{totals.map((t) => <TotalCard key={t.k} total={t} act={act} open={open === t.k} setOpen={(on) => setOpen(on ? t.k : '')} />)}</div>
           ) : (
-            <div className={GRID}>
+            <div ref={listRef} className={GRID}>
               {groupByTime(shown).map(([time, list]) => (
                 <section key={time} className={cn('grid gap-2', list.length > 1 && '@lg:col-span-2', list.length > 2 && '@5xl:col-span-3')}>
                   <TimeHeading time={time} orders={list} view={view} />
@@ -226,10 +273,11 @@ export default function App() {
 
       {mobile && (
         <nav aria-label="Screens" className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-3 gap-1 border-t bg-background p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
-          {screens.map(({ v, name, icon: Icon }) => (
+          {screens.map(({ v, name, count, icon: Icon }) => (
             <Button key={v} data-screen={v} variant="ghost" aria-current={view === v ? 'page' : undefined} onClick={() => go(v)}
-              className="h-14 flex-col gap-1 text-muted-foreground aria-[current]:text-foreground aria-[current]:[&_svg]:text-brand">
+              className="relative h-14 flex-col gap-1 text-muted-foreground aria-[current]:text-foreground aria-[current]:[&_svg]:text-brand">
               <Icon className="size-5" aria-hidden />{name}
+              {count > 0 && <Badge variant="secondary" className="absolute top-0.5 left-1/2 ml-2.5 min-w-5 px-1 tabular-nums">{count}</Badge>}
             </Button>
           ))}
         </nav>
