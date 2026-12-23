@@ -1,94 +1,22 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/style; connect-src https://sheets.googleapis.com https://www.googleapis.com/oauth2/v3/userinfo https://www.googleapis.com/drive/v3/about https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<meta name="referrer" content="strict-origin-when-cross-origin">
-<meta name="robots" content="noindex">
-<meta name="apple-mobile-web-app-title" content="Orders">
-<link rel="icon" href="icon.png">
-<link rel="apple-touch-icon" href="icon.png">
-<title>Bakers Delight Milford</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<style>
-:root{color-scheme:light dark;--brand:#96112f;--bg:light-dark(#f4eae3,#1b1113);--card:light-dark(#fff,#2c1d20);--ink:light-dark(#2b1518,#f7ece6);--dim:light-dark(#6d5557,#c4adab);--line:light-dark(#eaded6,#46302f);--link:light-dark(#96112f,#ff9fb0);--ok:light-dark(#1f6b3a,#8fd6a5);--okbg:light-dark(#dff0e3,#1d3a28);--warn:light-dark(#ffe08a,#5c4710)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;padding-bottom:150px;background:var(--bg);color:var(--ink);font:17px/1.35 Figtree,-apple-system,"Segoe UI",Roboto,sans-serif}
-button,input{font:inherit;color:inherit}
-button{cursor:pointer;min-height:44px;border:0;background:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-:focus-visible{outline:3px solid var(--link);outline-offset:-3px}
-.in{max-width:1200px;margin:auto;padding-inline:16px}
-header{background:var(--brand);color:#fff;padding-top:12px}
-header .in{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
-h1{margin:0;font-size:20px;line-height:1.2}header p{margin:0;flex:none;font-size:14px;text-align:right}
-.find{position:sticky;top:0;z-index:2;background:var(--brand);padding-block:10px 12px}
-#q{display:block;width:100%;height:48px;padding:0 16px;border:0;border-radius:12px;background:var(--card);font-size:17px}
-#msg{margin:0;padding:12px 16px;background:var(--warn);font-weight:700;text-align:center}#msg:empty{display:none}
-.chips{display:flex;flex-wrap:wrap;gap:8px;padding-top:14px}.chips:empty{display:none}
-.chips button{padding:0 16px;border-radius:22px;background:var(--card);font-weight:600;font-size:16px}
-.chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
-h2{margin:20px 0 10px;font-size:24px;line-height:1.2;display:flex;align-items:center;gap:10px}
-h2 small{margin-left:auto;font-size:15px;font-weight:500;color:var(--dim)}
-.late,.soon{padding:3px 10px;border-radius:7px;font-size:15px;background:var(--brand);color:#fff}.soon{background:var(--warn);color:var(--ink)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:12px;align-items:start}
-@media(min-width:720px){#list:has(section){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;align-items:start}.n2,.n3{grid-column:span 2}.n2 .grid,.n3 .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}}
-@media(min-width:1060px){#list:has(section){grid-template-columns:repeat(3,minmax(0,1fr))}.n3{grid-column:span 3}.n3 .grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-article{background:var(--card);border-radius:14px;overflow:hidden}
-.top{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:56px;padding:6px 16px;text-align:left}
-.top strong{font-size:20px;overflow-wrap:anywhere}.top small{display:block;font-size:15px;font-weight:400;color:var(--dim)}
-.top button{flex:none;margin-right:-8px;padding:0 8px;color:var(--link);font-weight:700}
-.pill{flex:none;padding:4px 11px;border-radius:8px;font-size:15px;font-weight:700;background:var(--warn)}.pill.ok{background:var(--okbg);color:var(--ok)}
-.item{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:8px 16px;border-top:1px solid var(--line);text-align:left}
-.box{flex:none;width:32px;height:32px;border:2px solid var(--dim);border-radius:9px;display:grid;place-items:center}
-.box svg{width:20px;visibility:hidden}
-.item[aria-pressed=true]>.box{background:var(--ok);border-color:var(--ok);color:var(--card)}.item[aria-pressed=true] svg{visibility:visible}
-.packing .item[aria-pressed=true] .what>span{color:var(--dim);text-decoration:line-through}
-.qty{flex:none;min-width:28px;text-align:center;font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
-.what{flex:1;overflow-wrap:anywhere}.what b{display:block}
-.what mark{display:table;margin-top:4px;padding:2px 9px;border-radius:6px;background:var(--warn);color:var(--ink);font-size:15px;font-weight:600}
-.act{display:grid;gap:8px;padding:12px 16px 16px;border-top:1px solid var(--line)}
-.act button{min-height:52px;border-radius:12px;border:2px solid var(--brand);background:var(--brand);color:#fff;font-size:18px;font-weight:700}
-.act .alt{background:none;border-color:var(--link);color:var(--link)}
-.call{display:flex;align-items:center;min-height:44px;padding:0 16px;border-top:1px solid var(--line);color:var(--link);font-weight:600}
-.bar{height:6px;background:var(--line)}.bar i{display:block;height:100%;background:var(--ok)}
-.none{padding:48px 0;text-align:center;color:var(--dim)}
-#foot{padding-block:24px;color:var(--dim);font-size:14px;text-align:center}
-nav{position:fixed;inset:auto 0 0;z-index:3;background:var(--card);border-top:1px solid var(--line)}
-nav .in{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:620px;padding-block:8px}
-nav button{min-height:54px;border-radius:12px;font-weight:700;line-height:1.2;color:var(--dim)}nav button small{display:block;font-size:14px;font-weight:500}
-nav [aria-pressed=true]{background:var(--brand);color:#fff}
-#undo{position:fixed;inset:auto 12px 82px;z-index:3;max-width:480px;margin:auto;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 8px 6px 18px;border-radius:14px;background:var(--ink);color:var(--bg);font-weight:600}
-#undo[hidden]{display:none}#undo button{padding:0 16px;font-weight:700;text-decoration:underline}
-/* Phone held sideways: tabs move to the left edge, and the title shares a row with search, to leave height for orders. */
-@media(orientation:landscape) and (max-height:500px){
-body{padding:0 0 76px 88px}
-nav{inset:0 auto 0 0;width:88px;border-top:0;border-right:1px solid var(--line)}
-nav .in{height:100%;grid-template-columns:minmax(0,1fr);grid-auto-rows:minmax(0,1fr);gap:6px;padding:6px}
-header{position:sticky;top:0;z-index:3;width:212px;height:56px;margin-bottom:-56px;padding:0;display:flex;align-items:center}
-header .in{margin:0;padding-right:0}header p{display:none}h1{font-size:18px;white-space:nowrap}
-.find{padding-block:6px}.find .in{padding-left:224px}#q{height:44px}
-.chips{padding-top:8px}h2{margin:12px 0 8px;font-size:21px;white-space:nowrap}
-.top{min-height:50px;padding-block:3px}.item{min-height:52px;padding-block:5px}
-#list:has(section){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;align-items:start}
-.n2,.n3{grid-column:span 2}.grid,.n2 .grid,.n3 .grid{gap:12px}.n2 .grid,.n3 .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-.grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))}
-#undo{inset:auto 12px 10px 100px}#foot{padding-block:16px}
-}
-@media(orientation:landscape) and (max-height:500px) and (max-width:760px){.late~small,.soon~small{display:none}}
-@media(orientation:landscape) and (max-height:500px) and (max-width:620px){#list:has(section),.n2 .grid,.n3 .grid{grid-template-columns:minmax(0,1fr)}.n2,.n3{grid-column:auto}}
-</style>
-</head>
-<body>
-<header><div class="in"><h1>Bakers Delight Milford</h1><p>Christmas orders</p></div></header>
-<div class="find"><div class="in"><input id="q" type="search" placeholder="Find a name, phone or item" aria-label="Find a name, phone or item" autocomplete="off"></div></div>
-<p id="msg" role="status"></p>
-<main class="in"><div class="chips" id="chips"></div><div id="list"><p class="none">Loading orders…</p></div><p id="foot"></p></main>
-<div id="undo" role="status" hidden><span id="undo-text"></span><button id="undo-go">Undo</button></div>
-<nav><div class="in" id="tabs"></div></nav>
-<script src="config.js?v=14a8c686"></script>
-<script src="sheets.js?v=83fb770d"></script>
-<script src="app.js?v=4591d438"></script>
-<script src="https://accounts.google.com/gsi/client" async></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; font-src 'self'; connect-src https://sheets.googleapis.com https://www.googleapis.com/drive/v3/about https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; img-src 'self' data:; base-uri 'none'; form-action 'none'" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="robots" content="noindex" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#171717" media="(prefers-color-scheme: dark)" />
+    <meta name="apple-mobile-web-app-title" content="Orders" />
+    <link rel="icon" href="./icon.png" />
+    <link rel="apple-touch-icon" href="./icon.png" />
+    <title>Christmas orders, Bakers Delight Milford</title>
+    <script type="module" crossorigin src="./assets/index-Bb4Ls6Ea.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-Cek-d1Io.css">
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="https://accounts.google.com/gsi/client" async></script>
+  </body>
 </html>
