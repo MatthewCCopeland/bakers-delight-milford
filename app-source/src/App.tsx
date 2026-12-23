@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeftIcon, CircleUserRoundIcon, FileSpreadsheetIcon, InfoIcon, ListChecksIcon, LogOutIcon, PlusIcon, SearchIcon, SearchXIcon, ShieldCheckIcon, ShoppingBagIcon, SigmaIcon, XIcon } from 'lucide-react'
+import { ArrowLeftIcon, CircleUserRoundIcon, FileSpreadsheetIcon, InfoIcon, ListChecksIcon, LogOutIcon, SearchIcon, SearchXIcon, ShieldCheckIcon, ShoppingBagIcon, SigmaIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,13 +13,10 @@ import { Sidebar, SidebarContent, SidebarGroup, SidebarHeader, SidebarInset, Sid
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { getSession, onSession, sheetLink, signOut, type Row } from '@/lib/google'
-import { putBack, startDraft, whyNotSaved, type Draft, type Removed } from '@/lib/edit'
-import { clock, getList, matches, onList, plural, setEditing, tick, totalUp, units, whenSaveFails, type Order } from '@/lib/orders'
-import { minutes } from '@/lib/cells'
+import { clock, getList, matches, minutes, onList, plural, tick, totalUp, units, whenSaveFails, type Order } from '@/lib/orders'
 import { fly, glide, highlight } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { PackCard, PickupCard, TotalCard, type Act } from '@/screens/order-cards'
-import { OrderForm } from '@/screens/order-form'
 import { Gatekeeper, Intro, Message } from '@/screens/sign-in'
 
 type View = 'pack' | 'pickup' | 'totals'
@@ -69,7 +66,6 @@ export default function App() {
   const [open, setOpen] = useState('')
   // Orders finished on this screen wait while a ring fills. Then they fly to their next place.
   const [keep, setKeep] = useState<ReadonlySet<string>>(new Set())
-  const [draft, setDraft] = useState<Draft | null>(null)
   // The last tick of an order isn't saved until someone confirms the order. So no other phone sees it as ready before that,
   // and if this page closes first, the order still has an item left to pack.
   const [held, setHeld] = useState<ReadonlySet<string>>(new Set())
@@ -89,8 +85,6 @@ export default function App() {
     events.forEach((type) => addEventListener(type, touch, { passive: true }))
     return () => events.forEach((type) => removeEventListener(type, touch))
   }, [])
-
-  useEffect(() => setEditing(!!draft), [draft])
 
   const go = (v: View, f: Filter = 'todo') => {
     setCameFrom(null); setView(v); setFilter(f); setOpen(''); setKeep(new Set())
@@ -142,12 +136,6 @@ export default function App() {
     if (!said) { toast.dismiss(UNDO); return }
     const undo = () => change((r) => r[field] ?? '') // back to what each row said before
     toast(said, { id: UNDO, duration: 8000, action: { label: 'Undo', onClick: undo } })
-  }
-
-  const edit = (order: Order | null) => { toast.dismiss(UNDO); setDraft(startDraft(order)) }
-  const saved = (said: string, removed: Removed) => {
-    const undo = () => { putBack(removed).then(() => toast('Put back on the list', { id: UNDO }), (e) => toast.error(whyNotSaved(e).replace('tap Save', 'try'), { id: UNDO, duration: 15000 })) }
-    toast(said, { id: UNDO, duration: removed.length ? 15000 : 4000, action: removed.length ? { label: 'Undo', onClick: undo } : undefined })
   }
 
   const counts = useMemo(() => {
@@ -291,12 +279,9 @@ export default function App() {
           {gate && gate.kind !== 'first' && <Gatekeeper gate={gate} />}
           {gate?.kind === 'first' && <Intro problem={gate.problem} />}
           {view !== 'totals' && !q && (
-            <div className="flex items-start gap-2">
-              <ToggleGroup variant="outline" className="flex-wrap" value={[filter]} onValueChange={([f]) => f && go(view, f as Filter)} aria-label="Which orders to show">
-                {filters.map(([f, name, n]) => <ToggleGroupItem key={f} value={f} data-filter={f} className="h-11">{name} <span className="text-muted-foreground tabular-nums">{n}</span></ToggleGroupItem>)}
-              </ToggleGroup>
-              <Button id="add-order" variant="outline" aria-label="Add order" className="ml-auto h-11 min-w-11" onClick={() => edit(null)}><PlusIcon /><span className="hidden @lg:inline">Add order</span></Button>
-            </div>
+            <ToggleGroup variant="outline" value={[filter]} onValueChange={([f]) => f && go(view, f as Filter)} aria-label="Which orders to show">
+              {filters.map(([f, name, n]) => <ToggleGroupItem key={f} value={f} data-filter={f} className="h-11">{name} <span className="text-muted-foreground tabular-nums">{n}</span></ToggleGroupItem>)}
+            </ToggleGroup>
           )}
           {view === 'totals' ? (
             <div className={GRID}>{totals.map((t) => <TotalCard key={t.k} total={t} goTo={goTo} open={open === t.k} setOpen={(on) => setOpen(on ? t.k : '')} />)}</div>
@@ -306,8 +291,8 @@ export default function App() {
                 <section key={time} className={cn('grid gap-2', list.length > 1 && '@lg:col-span-2', list.length > 2 && '@5xl:col-span-3')}>
                   <TimeHeading time={time} orders={list} view={view} />
                   <div className={cn('grid items-start gap-4', list.length > 1 && '@lg:grid-cols-2', list.length > 2 && '@5xl:grid-cols-3')}>
-                    {list.map((o) => view === 'pack' ? <PackCard key={o.k} order={o} leaving={leaving.includes(o)} act={act} held={isHeld} confirm={confirm} edit={() => edit(o)} />
-                      : <PickupCard key={o.k} order={o} leaving={leaving.includes(o)} act={act} edit={() => edit(o)} />)}
+                    {list.map((o) => view === 'pack' ? <PackCard key={o.k} order={o} leaving={leaving.includes(o)} act={act} held={isHeld} confirm={confirm} />
+                      : <PickupCard key={o.k} order={o} leaving={leaving.includes(o)} act={act} />)}
                   </div>
                 </section>
               ))}
@@ -337,7 +322,6 @@ export default function App() {
           ))}
         </nav>
       )}
-      {draft && <OrderForm draft={draft} setDraft={setDraft} orders={counts.all} hasPaid={!counts.all.length || counts.all.some((o) => o.paid !== null)} onSaved={saved} />}
       <Toaster position={mobile ? 'bottom-center' : 'bottom-right'} mobileOffset={mobile ? { bottom: 'calc(4.75rem + env(safe-area-inset-bottom))' } : undefined}
         toastOptions={{ classNames: { actionButton: 'h-9! px-3!' } }} />
     </SidebarProvider>

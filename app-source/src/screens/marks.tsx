@@ -35,7 +35,7 @@ const KINDS: [RegExp, LucideIcon, string][] = [
 ]
 
 /** What kind of product it is, to spot at a glance. The name always stands beside it. */
-export function Product({ item, className }: { item: string; className?: string }) {
+export function Product({ item }: { item: string }) {
   const [, Icon, colour] = KINDS.find(([words]) => words.test(item.toLowerCase())) ?? [, PackageIcon, 'bg-muted text-muted-foreground']
-  return <span aria-hidden className={cn('grid size-7 shrink-0 place-items-center rounded-md', colour, className)}><Icon className="size-4" /></span>
+  return <span aria-hidden className={cn('grid size-7 shrink-0 place-items-center rounded-md', colour)}><Icon className="size-4" /></span>
 }

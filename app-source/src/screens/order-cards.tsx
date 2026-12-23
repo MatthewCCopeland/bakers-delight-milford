@@ -1,10 +1,11 @@
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, PencilIcon, PhoneIcon, TriangleAlertIcon } from 'lucide-react'
+import { BanknoteXIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, EllipsisVerticalIcon, PencilIcon, PhoneIcon, TriangleAlertIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Item, ItemContent, ItemMedia } from '@/components/ui/item'
 import type { Field, Row, Value } from '@/lib/google'
 import { plural, type Order, type Total } from '@/lib/orders'
@@ -17,7 +18,7 @@ export type Act = (order: Order, rows: Row[], field: Field, value: Value, said?:
 const Done = ({ children }: { children: string }) => <Badge variant="secondary"><CheckIcon />{children}</Badge>
 const Todo = ({ children }: { children: string }) => <Badge variant="outline" className="h-auto whitespace-normal">{children}</Badge>
 
-const Check = ({ text }: { text: string }) => <Badge variant="destructive" className="h-auto justify-start text-left whitespace-normal"><TriangleAlertIcon aria-hidden />Check: {text}</Badge>
+const Check = ({ text }: { text: string }) => <span className="flex gap-1.5 text-sm leading-snug text-destructive"><TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />Check: {text}</span>
 
 /** Fills once around, then the order moves on. */
 const Ring = () => (
@@ -39,10 +40,9 @@ function ItemRow({ row, order, act, held, handover }: { row: Row; order: Order; 
     act(order, [row], 'packed', !done)
   }
   return (
-    <Item render={<label />} data-slot="order-item" className="min-h-12 cursor-pointer flex-nowrap rounded-none border-0 border-t border-border px-4 text-base select-none">
+    <Item render={<label />} data-slot="order-item" className="min-h-13 cursor-pointer flex-nowrap gap-3 rounded-none border-0 border-t border-border px-4 py-3 text-base select-none">
       <Checkbox checked={done} onCheckedChange={onTick} aria-label={`Packed: ${row.qty} ${row.item}, ${order.customer}`} className="size-6 border-muted-foreground [&_svg]:size-4" />
-      <ItemMedia className="min-w-6 text-lg font-semibold tabular-nums">{row.qty}</ItemMedia>
-      <Product item={row.item} className={cn(done && !handover && 'opacity-50')} />
+      <ItemMedia className="min-w-8 text-base font-semibold tabular-nums">{row.qty}</ItemMedia>
       <ItemContent className="min-w-0 leading-snug wrap-anywhere">
         <span className={cn(done && !handover && 'text-muted-foreground line-through')}>{row.item}</span>
         {row.notes && <strong className="font-medium">{row.notes}</strong>}
@@ -56,25 +56,37 @@ function ItemRow({ row, order, act, held, handover }: { row: Row; order: Order; 
 type Confirming = { held: (row: Row) => boolean; confirm: (order: Order) => void }
 const allTicked = (order: Order, held: Confirming['held']) => order.left.length > 0 && order.left.every(held)
 
-const Call = ({ phone }: { phone: string }) => phone
-  ? <a className={cn(buttonVariants({ variant: 'outline' }), 'h-11')} href={'tel:' + phone.replace(/[^\d+]/g, '')}><PhoneIcon />Call {phone}</a>
-  : null
+/** Everything that is needed less often. The ring takes its place while the order moves on. */
+function More({ order, act, leaving, edit }: { order: Order; act: Act; leaving: boolean; edit?: () => void }) {
+  if (leaving) return <span className="grid size-11 place-items-center"><Ring /></span>
+  const { customer, phone, paid } = order
+  if (!phone && paid !== 'Paid' && !edit) return null
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-11" aria-label={'More for ' + customer} />}><EllipsisVerticalIcon /></DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-48">
+        {edit && <DropdownMenuItem className="h-11" onClick={edit}><PencilIcon />Edit order</DropdownMenuItem>}
+        {phone && <DropdownMenuItem className="h-11" render={<a href={'tel:' + phone.replace(/[^\d+]/g, '')} />}><PhoneIcon />Call {phone}</DropdownMenuItem>}
+        {paid === 'Paid' && <DropdownMenuItem className="h-11" onClick={() => act(order, order.items, 'paid', 'Unpaid', customer + ' is marked unpaid')}><BanknoteXIcon />Mark as unpaid</DropdownMenuItem>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
-export function PackCard({ order, leaving, act, held, confirm, edit }: { order: Order; leaving: boolean; act: Act; edit: () => void } & Confirming) {
+export function PackCard({ order, leaving, act, held, confirm, edit }: { order: Order; leaving: boolean; act: Act; edit?: () => void } & Confirming) {
   return (
     <Card data-order={order.customer} data-flip={order.k} className="gap-0 py-0">
       <CardHeader className="min-h-14 items-center content-center">
         <CardTitle className="flex min-w-0 items-center gap-2.5 wrap-anywhere"><Customer name={order.customer} /><h3 className="min-w-0">{order.customer}</h3></CardTitle>
         <CardAction className="row-span-1 -mr-3 flex items-center gap-2 self-center">
           {order.gone ? <Done>Picked up</Done> : !order.left.length && <Done>Packed</Done>}
-          {leaving ? <span className="grid size-11 place-items-center"><Ring /></span> : <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={'Edit ' + order.customer} onClick={edit}><PencilIcon /></Button>}
+          <More order={order} act={act} leaving={leaving} edit={edit} />
         </CardAction>
       </CardHeader>
       <CardContent className="px-0">{order.items.map((r) => <ItemRow key={r.row} row={r} order={order} act={act} held={held(r)} />)}</CardContent>
       {(allTicked(order, held) || (leaving && !order.left.length)) && (
         <CardFooter className="p-3"><Button className="h-11 flex-1" disabled={leaving} onClick={() => confirm(order)}>{leaving ? 'Confirmed' : 'Confirm packed'}</Button></CardFooter>
       )}
-      {order.check && order.phone && <CardFooter className="grid"><Call phone={order.phone} /></CardFooter>}
     </Card>
   )
 }
@@ -98,33 +110,31 @@ function FoldTrigger({ title, note, mark, children }: { title: string; note: str
 const PaidBadge = ({ paid }: { paid: string | null }) => paid === null ? null : paid === 'Paid' ? <Done>Paid</Done> : <Todo>{paid || 'Payment not recorded'}</Todo>
 
 /** Everything needed to hand an order over, with nothing to open. Every step can be taken back from the same card. */
-export function PickupCard({ order, leaving, act, edit }: { order: Order; leaving: boolean; act: Act; edit: () => void }) {
+export function PickupCard({ order, leaving, act, edit }: { order: Order; leaving: boolean; act: Act; edit?: () => void }) {
   const left = order.left.length
   const part = order.items.some((x) => x.picked)
-  const pay = order.paid === 'Paid' ? 'Unpaid' : 'Paid'
   return (
     <Card data-order={order.customer} data-flip={order.k} className="gap-0 py-0">
-      <CardHeader className="flex min-h-16 items-center gap-3 py-2">
-        <Customer name={order.customer} size="lg" />
+      <CardHeader className="flex min-h-16 items-start gap-2.5 py-2.5">
+        <Customer name={order.customer} />
         <div className="min-w-0 flex-1">
           <CardTitle className="wrap-anywhere"><h3>{order.customer}</h3></CardTitle>
-          {order.phone && <a className="-mt-3 -mb-2.5 flex h-11 w-fit items-center gap-1.5 whitespace-nowrap text-muted-foreground" aria-label={'Call ' + order.phone} href={'tel:' + order.phone.replace(/[^\d+]/g, '')}><PhoneIcon className="size-3.5" aria-hidden />{order.phone}</a>}
-          <div className="flex flex-wrap gap-1.5 not-empty:pt-1.5 not-empty:pb-1">
+          {order.phone && <p className="text-sm text-muted-foreground">{order.phone}</p>}
+          <div className="flex flex-wrap gap-1.5 not-empty:pt-1.5">
             {!order.gone && left > 0 && <Badge variant="destructive">{left} not packed</Badge>}
             <PaidBadge paid={order.paid} />
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2 -mr-3">
-          {leaving ? <span className="grid size-11 place-items-center"><Ring /></span> : <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={'Edit ' + order.customer} onClick={edit}><PencilIcon /></Button>}
+        <div className="-my-1.5 -mr-3 shrink-0">
+          <More order={order} act={act} leaving={leaving} edit={edit} />
         </div>
       </CardHeader>
       <CardContent className={order.gone ? 'border-t py-2.5' : 'px-0'}>
         {!order.gone ? order.items.map((r) => <ItemRow key={r.row} row={r} order={order} act={act} handover />) : (
           <ul className="grid gap-1.5 text-base leading-snug">
             {order.items.map((r) => (
-              <li key={r.row} className="flex min-h-7 items-center gap-2.5">
-                <span className="min-w-6 text-right text-lg font-semibold tabular-nums">{r.qty}</span>
-                <Product item={r.item} />
+              <li key={r.row} className="flex gap-3">
+                <span className="min-w-8 text-center font-semibold tabular-nums">{r.qty}</span>
                 <span className="min-w-0 wrap-anywhere">{r.item}{r.notes && <strong className="block font-medium">{r.notes}</strong>}{r.check && <Check text={r.check} />}</span>
               </li>
             ))}
@@ -138,10 +148,10 @@ export function PickupCard({ order, leaving, act, edit }: { order: Order; leavin
             {left ? 'Picked up without ' + plural(left, 'item') : part ? 'Rest picked up' : 'Picked up'}
           </Button>
         )}
-        {order.paid !== null && (
-          <Button variant={order.paid === 'Paid' ? 'ghost' : 'outline'} className="h-11" onClick={() => act(order, order.items, 'paid', pay, order.customer + ' is marked ' + pay.toLowerCase())}>Mark as {pay.toLowerCase()}</Button>
+        {order.paid !== null && order.paid !== 'Paid' && (
+          <Button variant="outline" className="h-11" onClick={() => act(order, order.items, 'paid', 'Paid', order.customer + ' is marked paid')}>Mark as paid</Button>
         )}
-        {order.gone && !leaving && <Button variant="outline" className="h-11 w-full" onClick={() => act(order, order.items, 'picked', false, order.customer + ' is back in Waiting')}>Not picked up yet</Button>}
+        {order.gone && !leaving && <Button variant="outline" className="h-11" onClick={() => act(order, order.items, 'picked', false, order.customer + ' is back in Waiting')}>Not picked up yet</Button>}
       </CardFooter>
     </Card>
   )

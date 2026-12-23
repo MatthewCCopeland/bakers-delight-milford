@@ -1,5 +1,4 @@
 // Google sign-in, and reading and ticking the "Orders" tab through the Sheets API. No screens in here.
-import { amountCell, timeCell } from '@/lib/cells'
 import { GOOGLE_CLIENT_ID, PICKUP_DAY, TIME_ZONE } from '@/config'
 
 export type Row = {
@@ -54,8 +53,7 @@ declare global {
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file' // only files the person picks, not all their sheets
 const FIRST_ROW = 5 // columns: time, customer, phone, item, qty, packed, picked up, notes, needs checking, paid, picked up at. Headings are in the row above.
-const HEADINGS = ['pickup time', 'customer', 'phone', 'item', 'qty', 'packed', 'picked up', 'notes', 'needs checking', 'paid', 'picked up at']
-const COLUMN = { time: 'A', customer: 'B', phone: 'C', item: 'D', qty: 'E', packed: 'F', picked: 'G', notes: 'H', check: 'I', paid: 'J', pickedAt: 'K' }
+const COLUMN: Record<Field, string> = { packed: 'F', picked: 'G', paid: 'J' }
 const PICKED_AT = 'K'
 const SHEET_ID = /^[\w-]{25,}$/
 
@@ -229,27 +227,19 @@ async function api(path: string, body?: unknown) {
     throw new Error('HTTP ' + res.status)
   } finally { clearTimeout(timer) }
 }
-/** Everything in a row that says which row it is. Ticks, payment and check notes can change without making it another row. */
-export const keyOf = (r: Pick<Row, 'time' | 'customer' | 'phone' | 'item' | 'qty' | 'notes'>) => JSON.stringify([r.time, r.customer, r.phone, r.item, r.qty, r.notes])
-const read = async () => (await readAll()).rows
-async function readAll() {
+const rowKey = (c: string[]) => JSON.stringify([0, 1, 2, 3, 4, 7].map((i) => c[i].trim()))
+async function read(): Promise<Row[]> {
   const data = await api('/Orders!A' + (FIRST_ROW - 1) + ':' + PICKED_AT)
   const [headings = [], ...lines] = (data.values ?? []) as unknown[][]
-  const found = HEADINGS.map((name, n) => String(headings[n] ?? '').trim().toLowerCase() === name)
-  const [hasPaid, hasPickedAt] = found.slice(9)
-  const all = lines.map((v, i): Row => {
+  const has = (n: number, name: string) => String(headings[n] ?? '').trim().toLowerCase() === name
+  const hasPaid = has(9, 'paid'), hasPickedAt = has(10, 'picked up at')
+  return lines.map((v, i) => {
     const c = Array.from({ length: 11 }, (_, n) => String(v[n] ?? ''))
-    const r = {
-      row: FIRST_ROW + i, key: '', time: c[0].trim(), customer: c[1].trim(), phone: c[2].trim(), item: c[3].trim(), qty: c[4].trim(),
+    return {
+      row: FIRST_ROW + i, key: rowKey(c), time: c[0].trim(), customer: c[1].trim(), phone: c[2].trim(), item: c[3].trim(), qty: c[4].trim(),
       packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(), paid: hasPaid ? c[9].trim() : null, pickedAt: hasPickedAt ? c[10].trim() : null,
     }
-    return { ...r, key: keyOf(r) }
-  })
-  const rows = all.filter((r) => r.customer || r.item)
-  // Rows with nothing in them: first the ones under the orders, then gaps in between.
-  const last = rows.at(-1)?.row ?? 0
-  const empty = all.filter((r) => ![r.time, r.customer, r.phone, r.item, r.qty, r.notes, r.check, r.paid, r.pickedAt].some(Boolean)).map((r) => r.row)
-  return { rows, empty: [...empty.filter((n) => n > last), ...empty.filter((n) => n < last)], asExpected: found.slice(0, 9).every(Boolean), hasPaid, hasPickedAt }
+  }).filter((r) => r.customer || r.item)
 }
 async function write(changes: Change[]) {
   const rows = await read()
@@ -271,113 +261,6 @@ async function write(changes: Change[]) {
   const fresh = await read()
   if (!cells.every((c) => fresh.some((r) => r.row === c.row && r.key === c.key))) throw new Error('LIST_CHANGED')
   return fresh
-}
-
-/** What the sheet stores: numbers for times and amounts, so they still sort and add up there. */
-export type Cells = { time: string | number; customer: string; phone: string; item: string; qty: string | number; packed: boolean; picked: boolean; notes: string; check: string; paid: string; pickedAt: string }
-export const rowCells = (r: Row): Cells => ({ time: timeCell(r.time), customer: r.customer, phone: r.phone, item: r.item, qty: amountCell(r.qty), packed: r.packed, picked: r.picked, notes: r.notes, check: r.check, paid: r.paid ?? '', pickedAt: r.pickedAt ?? '' })
-/** `was` and `key` are the row's key before and after. Without `key` the row is emptied. */
-export type RowChange = { row: number; was: string; key?: string; cells: Partial<Cells> }
-export type NewRow = { cells: Cells; key: string; row?: number } // row: where it goes if that one is still empty
-export type Plan = { change: RowChange[]; add: NewRow[] }
-
-const NOTHING: Cells = { time: '', customer: '', phone: '', item: '', qty: '', packed: false, picked: false, notes: '', check: '', paid: '', pickedAt: '' }
-const SPREAD = 12 // so two phones adding at the same moment rarely start on the same row, without leaving big gaps in the sheet
-const WATCH = 60000
-let watched: { added: NewRow; until: number }[] = []
-/** Rows this phone added in the last minute that a slower phone has written over since. They need adding again. */
-export function overwritten(rows: Row[]) {
-  watched = watched.filter((w) => w.until > Date.now())
-  const lost = watched.filter(({ added: a }) => takenByOther(a, rows)).map(({ added: a }) => ({ ...a, row: undefined }))
-  return lost
-}
-const takenByOther = (a: NewRow, rows: Row[]) => {
-  const now = rows.find((r) => r.row === a.row)
-  return !!now && now.customer !== a.cells.customer && !rows.some((r) => r.key === a.key)
-}
-
-/**
- * Corrects, empties and adds rows. `plan` gets the sheet as it is now and throws if the order is not what the person was looking at.
- * Rows are never inserted or deleted, because that would move the ones another phone is about to tick.
- * The sheet can't be locked, so afterwards it is read again to see that everything landed where it should.
- */
-export async function saveEdit(plan: (rows: Row[]) => Plan) {
-  let sheet = await readAll()
-  if (!sheet.asExpected) throw new Error('LAYOUT')
-  const before = sheet.rows
-  const { change, add } = plan(before)
-  if (!change.length && !add.length) return before
-  const put = (row: number, cells: Partial<Cells>) => (Object.keys(cells) as (keyof Cells)[])
-    .filter((name) => name === 'paid' ? sheet.hasPaid : name === 'pickedAt' ? sheet.hasPickedAt : true)
-    .map((name) => ({ range: 'Orders!' + COLUMN[name] + row, values: [[cells[name]!]] }))
-  const send = async (data: ReturnType<typeof put>) => { await api(':batchUpdate', { valueInputOption: 'RAW', data }) }
-  const settle = (rows: NewRow[]) => {
-    const free = sheet.empty.filter((n) => !rows.some((r) => r.row === n))
-    free.splice(0, Math.floor(Math.random() * Math.min(SPREAD, free.length - rows.length + 1)))
-    return rows.map((r) => {
-      const row = r.row && sheet.empty.includes(r.row) ? r.row : free.shift()
-      if (!row) throw new Error('FULL')
-      return { ...r, row }
-    })
-  }
-  let added = settle(add)
-  await send([...change.flatMap((c) => put(c.row, c.key ? c.cells : NOTHING)), ...added.flatMap((a) => put(a.row, a.cells))])
-  for (let tries = 0; ; tries++) {
-    // Another phone may have saved at the same moment, from the same picture of the sheet. Give it time to land, then look.
-    await new Promise((go) => setTimeout(go, 1500))
-    sheet = await readAll()
-    if (!sheet.asExpected) throw new Error('LIST_CHANGED')
-    if (!tries) {
-      const missed = missedRows(change, before, sheet.rows)
-      if (missed) {
-        if (missed.repair.length) await send(missed.repair.flatMap((x) => put(x.row, x.cells)))
-        throw new Error(missed.unsure.length ? 'CHECK:' + missed.unsure.join(', ') : missed.repair.length ? 'MIXED' : 'LIST_CHANGED')
-      }
-    }
-    const missing = added.filter((a) => !sheet.rows.some((r) => r.key === a.key))
-    const lost = missing.filter((a) => takenByOther(a, sheet.rows))
-    if (!lost.length) {
-      const until = Date.now() + WATCH
-      watched = [...watched.filter((w) => !change.some((c) => c.row === w.added.row)), ...added.map((a) => ({ added: a, until }))]
-      // Not there and nobody else's either: someone removed or corrected it already, so adding it again could make a second one.
-      if (missing.length) throw new Error('LIST_CHANGED')
-      return sheet.rows
-    }
-    if (tries === 3) throw new Error('LIST_CHANGED')
-    const again = settle(lost.map((a) => ({ ...a, row: undefined })))
-    added = [...added.filter((a) => !lost.includes(a)), ...again]
-    await send(again.flatMap((a) => put(a.row, a.cells)))
-  }
-}
-/**
- * If someone sorted the sheet between reading and writing, a change landed on another customer's row. Works out which one,
- * and what it said before. Null when every change landed on its own row.
- */
-function missedRows(change: RowChange[], before: Row[], after: Row[]) {
-  const count = (rows: { key: string }[], key: string) => rows.filter((r) => r.key === key).length
-  const same = (r: Row, cells: Partial<Cells>) => { const now = rowCells(r); return (Object.keys(cells) as (keyof Cells)[]).every((n) => now[n] === cells[n] || (n === 'paid' && r.paid === null)) }
-  const landed = (c: RowChange) => c.key === c.was
-    ? after.some((r) => r.key === c.key && same(r, c.cells))
-    : count(after, c.was) <= count(before, c.was) - change.filter((x) => x.was === c.was && x.key !== c.was).length && (!c.key || count(after, c.key) > 0)
-  const missed = change.filter((c) => !landed(c))
-  if (!missed.length) return null
-  const others = before.filter((r) => !change.some((c) => c.row === r.row))
-  const gone = others.filter((r) => count(after, r.key) < count(before, r.key))
-  const repair: { row: number; cells: Partial<Cells> }[] = []
-  const found = new Set<Row>()
-  const cleared = missed.filter((c) => !c.key && !after.some((r) => r.row === c.row))
-  if (cleared.length && cleared.length === gone.length) cleared.forEach((c, i) => { found.add(gone[i]); repair.push({ row: c.row, cells: rowCells(gone[i]) }) })
-  for (const c of missed.filter((x) => x.key)) {
-    const now = after.find((r) => r.row === c.row)
-    if (!now || !same(now, c.cells)) continue
-    const names = Object.keys(c.cells) as (keyof Cells)[]
-    const could = others.filter((r) => { const cells = { ...rowCells(r), ...c.cells }, is = rowCells(now); return (['time', 'customer', 'phone', 'item', 'qty', 'notes'] as const).every((n) => cells[n] === is[n]) })
-    if (could.length !== 1) continue
-    found.add(could[0])
-    const old = rowCells(could[0])
-    repair.push({ row: c.row, cells: Object.fromEntries(names.map((n) => [n, old[n]])) })
-  }
-  return { repair, unsure: [...new Set(gone.filter((r) => !found.has(r)).map((r) => r.customer || 'the order without a name'))] }
 }
 export async function getOrders() {
   if (offered) { update({ gate: { kind: 'other-sheet' } }); throw new Error('SIGN_IN') }
