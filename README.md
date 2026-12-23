@@ -13,4 +13,4 @@ public by design. Everything on main is public, including `app-source/`, so keep
 Then commit and push. To undo a change, revert its commit.
 
 `about.html` and `privacy.html` are the home page and privacy policy that Google's sign-in setup asks for. Edit them in
-`app-source/public/`, and keep the policy true when the app changes.
+`app-source/`, and keep the policy true when the app changes.

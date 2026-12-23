@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { CircleUserRoundIcon, InfoIcon, ListChecksIcon, LogOutIcon, SearchIcon, SearchXIcon, ShoppingBagIcon, SigmaIcon, XIcon } from 'lucide-react'
+import { CircleUserRoundIcon, InfoIcon, ListChecksIcon, LogOutIcon, SearchIcon, SearchXIcon, ShieldCheckIcon, ShoppingBagIcon, SigmaIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -129,7 +129,8 @@ export default function App() {
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuItem className="h-11" render={<a href="about.html" />}><InfoIcon />About and privacy</DropdownMenuItem>
+        <DropdownMenuItem className="h-11" render={<a href="./about.html" />}><InfoIcon />About</DropdownMenuItem>
+        <DropdownMenuItem className="h-11" render={<a href="./privacy.html" />}><ShieldCheckIcon />Privacy</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )

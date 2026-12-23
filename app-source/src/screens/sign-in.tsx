@@ -53,6 +53,9 @@ export function Intro({ problem }: { problem?: string }) {
         <Problem text={problem} />
         <GoogleButton />
         <p className="text-center text-xs text-muted-foreground text-balance">A private tool for staff at the Milford store. Not an official Bakers Delight website.</p>
+        <p className="-my-2 flex justify-center gap-4 text-xs text-muted-foreground">
+          {['About', 'Privacy'].map((name) => <a key={name} href={`./${name.toLowerCase()}.html`} className="inline-flex h-11 items-center px-2 underline underline-offset-4">{name}</a>)}
+        </p>
       </CardFooter>
     </Card>
   )
