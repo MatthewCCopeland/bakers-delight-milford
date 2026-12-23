@@ -1,6 +1,6 @@
 // Turns the sheet's rows into orders, and keeps the list on screen in step with the sheet.
 import { PICKUP_DAY, TIME_ZONE } from '@/config'
-import { getOrders, onSignedIn, renewQuietly, saveTicks, getSession, onSession, type Change, type Field, type Row } from '@/lib/google'
+import { getOrders, onSignedIn, renewQuietly, saveTicks, getSession, onSession, type Change, type Field, type Row, type Value } from '@/lib/google'
 
 export type Order = {
   k: string
@@ -12,6 +12,7 @@ export type Order = {
   left: Row[] // not packed yet
   gone: boolean // everything picked up
   check: boolean // someone needs to check the handwriting
+  paid: string | null // Paid, Unpaid, anything else the sheet says, '' when nobody wrote it down, or null without a Paid column
 }
 export type Total = { k: string; name: string; all: number; packed: number; lines: { row: Row; order: Order }[] }
 
@@ -35,6 +36,16 @@ export function clock() {
   return `${p.year}-${p.month}-${p.day}` === PICKUP_DAY ? +p.hour * 60 + +p.minute : null
 }
 
+/** One answer for the whole order. It only counts as paid when every row says so. */
+function payment(items: Row[]) {
+  if (items.some((x) => x.paid === null)) return null
+  const said = items.map((x) => x.paid!)
+  const is = (word: string) => (x: string) => x.toLowerCase() === word
+  if (said.some(is('unpaid'))) return 'Unpaid'
+  if (said.every(is('paid'))) return 'Paid'
+  return said.find((x) => x && !is('paid')(x)) ?? ''
+}
+
 export function groupOrders(rows: Row[]): Order[] {
   const who = (r: Row) => JSON.stringify([r.time, r.customer.toLowerCase().replace(/\s+/g, ' ')])
   const digits = (r: Row) => r.phone.replace(/\D/g, '')
@@ -45,7 +56,7 @@ export function groupOrders(rows: Row[]): Order[] {
     // A phone number written on only some of an order's rows must not split it into two cards.
     const known = phones.get(who(r))
     const k = who(r) + (digits(r) || (r.customer && known?.size === 1 ? [...known][0] : ''))
-    const o = map.get(k) ?? { k, time: r.time, at: minutes(r.time), customer: r.customer || 'No name', phone: '', items: [], left: [], gone: false, check: false }
+    const o = map.get(k) ?? { k, time: r.time, at: minutes(r.time), customer: r.customer || 'No name', phone: '', items: [], left: [], gone: false, check: false, paid: null }
     o.items.push(r)
     o.phone ||= r.phone
     map.set(k, o)
@@ -55,6 +66,7 @@ export function groupOrders(rows: Row[]): Order[] {
     o.left = o.items.filter((x) => !x.packed && !x.picked)
     o.gone = o.items.every((x) => x.picked)
     o.check = o.items.some((x) => x.check)
+    o.paid = payment(o.items)
   })
   return orders
 }
@@ -96,7 +108,7 @@ function publish(change: Partial<List> = {}) {
   // Ticks that are not saved yet stay on screen over whatever the sheet last said.
   const shown = rows?.map((r) => {
     const o = { ...r }
-    queue.flat().forEach((c) => { if (c.row === r.row && c.key === r.key) o[c.field] = c.value })
+    queue.flat().forEach((c) => { if (c.row === r.row && c.key === r.key) Object.assign(o, { [c.field]: c.value }) })
     return o
   })
   list = { ...list, ...change, orders: shown ? groupOrders(shown) : null }
@@ -131,10 +143,10 @@ export async function refresh() {
 let lastTouch = Date.now()
 let onFailed = () => {}
 export const whenSaveFails = (fn: () => void) => { onFailed = fn }
-export function tick(items: Row[], field: Field, value: boolean) {
+export function tick(items: Row[], field: Field, value: Value | ((row: Row) => Value)) {
   if (!items.length) return
   stamp++
-  queue.push(items.map((x) => ({ row: x.row, key: x.key, field, value })))
+  queue.push(items.map((x) => ({ row: x.row, key: x.key, field, value: typeof value === 'function' ? value(x) : value })))
   publish()
   void pump()
 }

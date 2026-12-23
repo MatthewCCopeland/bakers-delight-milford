@@ -11,7 +11,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { Sidebar, SidebarContent, SidebarGroup, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { getSession, onSession, signOut, type Row } from '@/lib/google'
+import { getSession, onSession, signOut } from '@/lib/google'
 import { clock, getList, matches, onList, plural, tick, totalUp, units, whenSaveFails, type Order } from '@/lib/orders'
 import { cn } from '@/lib/utils'
 import { PackCard, PickupCard, TotalCard, type Act } from '@/screens/order-cards'
@@ -83,8 +83,8 @@ export default function App() {
     if (field === 'picked') setOpen('')
     tick(rows, field, value)
     if (!said) { toast.dismiss(UNDO); return }
-    const undo = (undone: Row[]) => { touched.current = Date.now(); tick(undone, field, !value) }
-    toast(said, { id: UNDO, duration: 8000, action: { label: 'Undo', onClick: () => undo(rows) } })
+    const undo = () => { touched.current = Date.now(); tick(rows, field, (r) => r[field] ?? '') } // back to what each row said before
+    toast(said, { id: UNDO, duration: 8000, action: { label: 'Undo', onClick: undo } })
   }
 
   const counts = useMemo(() => {

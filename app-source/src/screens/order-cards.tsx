@@ -7,12 +7,12 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Item, ItemContent, ItemMedia } from '@/components/ui/item'
 import { Progress } from '@/components/ui/progress'
-import type { Field, Row } from '@/lib/google'
+import type { Field, Row, Value } from '@/lib/google'
 import { plural, units, type Order, type Total } from '@/lib/orders'
 import { cn } from '@/lib/utils'
 
 /** Ticks rows of one order. `said` is what the Undo message shows. */
-export type Act = (order: Order, rows: Row[], field: Field, value: boolean, said?: string) => void
+export type Act = (order: Order, rows: Row[], field: Field, value: Value, said?: string) => void
 
 const Done = ({ children }: { children: string }) => <Badge variant="secondary"><CheckIcon />{children}</Badge>
 const Todo = ({ children }: { children: string }) => <Badge variant="outline">{children}</Badge>
@@ -57,13 +57,20 @@ export function PackCard({ order, act }: { order: Order; act: Act }) {
   )
 }
 
+function Payment({ paid }: { paid: string }) {
+  if (paid === 'Paid') return <Done>Paid</Done>
+  if (paid === 'Unpaid') return <Badge variant="destructive">Unpaid</Badge>
+  return <Badge variant="outline" className="h-auto max-w-full whitespace-normal">{paid ? 'Payment: ' + paid : 'Payment not recorded'}</Badge>
+}
+
 /** The part of a folding card that is always on screen. */
-function FoldTrigger({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
+function FoldTrigger({ title, note, extra, children }: { title: string; note: string; extra?: React.ReactNode; children: React.ReactNode }) {
   return (
     <CollapsibleTrigger render={<Button variant="ghost" className="group/trigger h-auto min-h-14 w-full gap-2 rounded-none px-4 py-2 text-left whitespace-normal" />}>
       <span className="min-w-0 flex-1">
         <span className="block text-base leading-snug wrap-anywhere">{title}</span>
         <span className="block font-normal text-muted-foreground">{note}</span>
+        {extra && <span className="mt-1 flex">{extra}</span>}
       </span>
       {children}
       <ChevronDownIcon className="text-muted-foreground transition-transform group-data-panel-open/trigger:rotate-180" aria-hidden />
@@ -77,7 +84,8 @@ export function PickupCard({ order, act, open, setOpen }: { order: Order; act: A
   return (
     <Card data-order={order.customer} className="gap-0 py-0">
       <Collapsible open={open} onOpenChange={setOpen}>
-        <FoldTrigger title={order.customer} note={plural(units(order.items), 'item') + (order.phone && ', ' + order.phone)}>
+        <FoldTrigger title={order.customer} note={plural(units(order.items), 'item') + (order.phone && ', ' + order.phone)}
+          extra={order.paid !== null && <Payment paid={order.paid} />}>
           {order.gone ? <Done>Picked up</Done> : left ? <Todo>{left + ' not packed'}</Todo> : <Done>Ready</Done>}
         </FoldTrigger>
         <CollapsibleContent>
@@ -85,9 +93,12 @@ export function PickupCard({ order, act, open, setOpen }: { order: Order; act: A
           <CardFooter className="grid gap-2">
             {order.gone
               ? <Button variant="outline" className="h-11" onClick={() => act(order, order.items, 'picked', false, order.customer + ' is back in Waiting')}>Not picked up yet</Button>
-              : <Button variant={left ? 'outline' : 'default'} className="h-11" onClick={() => act(order, order.items.filter((x) => !x.picked), 'picked', true, order.customer + ' picked up')}>
+              : <Button variant={left ? 'outline' : 'default'} className="h-11" onClick={() => act(order, order.items.filter((x) => !x.picked), 'picked', true, order.customer + ' picked up' + (order.paid === 'Unpaid' ? ', still unpaid' : ''))}>
                   {left ? 'Picked up without ' + plural(left, 'item') : part ? 'Rest picked up' : 'Picked up'}
                 </Button>}
+            {order.paid !== null && (order.paid === 'Paid'
+              ? <Button variant="outline" className="h-11" onClick={() => act(order, order.items, 'paid', 'Unpaid', order.customer + ' is marked unpaid')}>Mark as unpaid</Button>
+              : <Button variant="outline" className="h-11" onClick={() => act(order, order.items, 'paid', 'Paid', order.customer + ' is marked paid')}>Mark as paid</Button>)}
             <Call phone={order.phone} />
           </CardFooter>
         </CollapsibleContent>

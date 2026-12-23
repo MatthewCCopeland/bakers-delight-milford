@@ -13,9 +13,11 @@ export type Row = {
   picked: boolean
   notes: string
   check: string
+  paid: string | null // what the sheet says, or null when it has no Paid column
 }
-export type Field = 'packed' | 'picked'
-export type Change = { row: number; key: string; field: Field; value: boolean }
+export type Field = 'packed' | 'picked' | 'paid'
+export type Value = boolean | string // true or false for a tick, words for Paid
+export type Change = { row: number; key: string; field: Field; value: Value }
 
 /** What stands between this person and the orders, if anything. */
 export type Gate =
@@ -49,8 +51,8 @@ declare global {
 }
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file' // only files the person picks, not all their sheets
-const FIRST_ROW = 5 // columns: time, customer, phone, item, qty, packed, picked up, notes, needs checking
-const COLUMN: Record<Field, string> = { packed: 'F', picked: 'G' }
+const FIRST_ROW = 5 // columns: time, customer, phone, item, qty, packed, picked up, notes, needs checking, paid. Headings are in the row above.
+const COLUMN: Record<Field, string> = { packed: 'F', picked: 'G', paid: 'J' }
 const SHEET_ID = /^[\w-]{25,}$/
 
 // Browsers can refuse storage, for example in private tabs. The page still works, it just forgets.
@@ -223,17 +225,21 @@ async function api(path: string, body?: unknown) {
 }
 const rowKey = (c: string[]) => JSON.stringify([0, 1, 2, 3, 4, 7].map((i) => c[i].trim()))
 async function read(): Promise<Row[]> {
-  const data = await api('/Orders!A' + FIRST_ROW + ':I')
-  return ((data.values ?? []) as unknown[][]).map((v, i) => {
-    const c = Array.from({ length: 9 }, (_, n) => String(v[n] ?? ''))
+  const data = await api('/Orders!A' + (FIRST_ROW - 1) + ':J')
+  const [headings = [], ...lines] = (data.values ?? []) as unknown[][]
+  const hasPaid = String(headings[9] ?? '').trim().toLowerCase() === 'paid'
+  return lines.map((v, i) => {
+    const c = Array.from({ length: 10 }, (_, n) => String(v[n] ?? ''))
     return {
       row: FIRST_ROW + i, key: rowKey(c), time: c[0].trim(), customer: c[1].trim(), phone: c[2].trim(), item: c[3].trim(), qty: c[4].trim(),
-      packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(),
+      packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(), paid: hasPaid ? c[9].trim() : null,
     }
   }).filter((r) => r.customer || r.item)
 }
 async function write(changes: Change[]) {
   const rows = await read()
+  // Never write in the Paid column if it has gone, or another one has taken its place.
+  if (changes.some((ch) => ch.field === 'paid') && rows.some((r) => r.paid === null)) throw new Error('LIST_CHANGED')
   // Find every row by its contents first, so a tick lands correctly even if the sheet was re-sorted.
   const cells = changes.map((ch) => {
     let hit = rows.find((r) => r.row === ch.row && r.key === ch.key)
