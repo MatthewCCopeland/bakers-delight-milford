@@ -6,6 +6,9 @@ const store = (area, key, value) => { try { return value === undefined ? area.ge
 
 // The staff link is .../#SHEET_ID. It is remembered on this device.
 const fromLink = location.hash.slice(1);
+// Google only returns to the main address, so a sign-in started on another version of the page is handed back to it.
+const back = store(sessionStorage, 'back');
+if (back && /(^|&)state=/.test(fromLink) && /^[a-z]+\/$/.test(back)) { store(sessionStorage, 'back', null); location.replace(back + location.hash); }
 if (/^[\w-]{25,}$/.test(fromLink)) store(localStorage, 'sheet', fromLink);
 const sheetId = /^[\w-]{25,}$/.test(fromLink) ? fromLink : store(localStorage, 'sheet');
 
