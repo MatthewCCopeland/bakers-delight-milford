@@ -5,29 +5,27 @@
 
 /* Dark follows the phone's own setting. */
 @custom-variant dark (@media (prefers-color-scheme: dark));
-/* The colours are shadcn's neutral set. --brand is Bakers Delight's red, used only to mark the tab you are on. */
-
-/* Tabs sit in a rail on the left when there is width to spare, and along the bottom otherwise. */
+/* When the sidebar shows, matching use-mobile.ts. */
 @custom-variant rail {
   @media (min-width: 768px) or ((orientation: landscape) and (max-height: 500px)) {
     @slot;
   }
 }
-/* A phone held sideways: very little height, so everything gets tighter. Comes after rail so that it wins. */
-@custom-variant short {
-  @media (orientation: landscape) and (max-height: 500px) {
-    @slot;
-  }
-}
+/* A phone held sideways. */
+@custom-variant sideways (@media (orientation: landscape) and (max-height: 500px));
 
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: 'Geist Variable', sans-serif;
     --color-brand: var(--brand);
-    --color-done: var(--done);
-    --color-done-soft: var(--done-soft);
-    --color-warn: var(--warn);
-    --color-warn-foreground: var(--warn-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
     --color-ring: var(--ring);
     --color-input: var(--input);
     --color-border: var(--border);
@@ -55,10 +53,11 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* shadcn's stock neutral theme. The one addition is --brand, Bakers Delight's red, which marks the screen you are on. */
 :root {
   color-scheme: light dark;
-  --radius: 0.75rem;
-  --background: oklch(0.985 0 0);
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
@@ -66,21 +65,25 @@
   --popover-foreground: oklch(0.145 0 0);
   --primary: oklch(0.205 0 0);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.955 0 0);
+  --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.955 0 0);
-  --muted-foreground: oklch(0.47 0 0);
-  --accent: oklch(0.955 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.505 0.213 27.518);
-  --border: oklch(0.905 0 0);
-  --input: oklch(0.65 0 0);
-  --ring: oklch(0.55 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
   --brand: #872434;
-  --done: #1f6b3a;
-  --done-soft: #e2f3e8;
-  --warn: #fdebb0;
-  --warn-foreground: #4a3500;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -89,25 +92,29 @@
     --foreground: oklch(0.985 0 0);
     --card: oklch(0.205 0 0);
     --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.24 0 0);
+    --popover: oklch(0.205 0 0);
     --popover-foreground: oklch(0.985 0 0);
     --primary: oklch(0.922 0 0);
     --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.29 0 0);
+    --secondary: oklch(0.269 0 0);
     --secondary-foreground: oklch(0.985 0 0);
     --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.72 0 0);
-    --accent: oklch(0.32 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --accent: oklch(0.269 0 0);
     --accent-foreground: oklch(0.985 0 0);
     --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(0.32 0 0);
-    --input: oklch(0.55 0 0);
-    --ring: oklch(0.65 0 0);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+    --sidebar: oklch(0.205 0 0);
+    --sidebar-foreground: oklch(0.985 0 0);
+    --sidebar-primary: oklch(0.922 0 0);
+    --sidebar-primary-foreground: oklch(0.205 0 0);
+    --sidebar-accent: oklch(0.269 0 0);
+    --sidebar-accent-foreground: oklch(0.985 0 0);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.556 0 0);
     --brand: #ef9aa8;
-    --done: #8fd6a5;
-    --done-soft: #1d3a28;
-    --warn: #4f3e10;
-    --warn-foreground: #ffeec2;
   }
 }
 

@@ -3,14 +3,14 @@ import { CircleUserRoundIcon, InfoIcon, ListChecksIcon, LogOutIcon, SearchIcon, 
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Toaster } from '@/components/ui/sonner'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Sidebar, SidebarContent, SidebarGroup, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { useMediaQuery } from '@/hooks/use-media-query'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { getSession, onSession, signOut, type Row } from '@/lib/google'
 import { clock, getList, matches, onList, plural, tick, totalUp, units, whenSaveFails, type Order } from '@/lib/orders'
 import { cn } from '@/lib/utils'
@@ -20,7 +20,7 @@ import { Gatekeeper, Intro, Message } from '@/screens/sign-in'
 type View = 'pack' | 'pickup' | 'totals'
 type Filter = 'todo' | 'done' | 'check'
 const UNDO = 'undo'
-const RAIL = '(min-width: 768px), (orientation: landscape) and (max-height: 500px)'
+const GRID = 'grid items-start gap-4 @lg:grid-cols-2 @5xl:grid-cols-3'
 
 // Kept for this tab only, so renewing the sign-in brings people back to the screen they were on.
 function startView(): View {
@@ -38,11 +38,11 @@ function TimeHeading({ time, orders, view }: { time: string; orders: Order[]; vi
   const left = orders.flatMap((o) => (o.gone ? [] : o.left))
   const mins = now === null || orders[0].at === 9999 ? 99 : orders[0].at - now
   return (
-    <div className="flex items-center gap-2.5 px-1">
-      <h2 className="text-2xl font-semibold whitespace-nowrap tabular-nums short:text-xl">{time || 'No pickup time'}</h2>
+    <div className="flex items-center gap-2">
+      <h2 className="text-lg font-semibold whitespace-nowrap tabular-nums">{time || 'No pickup time'}</h2>
       {view === 'pack' && left.length > 0 && mins <= 30 && (mins < 0
-        ? <Badge variant="destructive" className="h-7 px-2.5 text-sm">Late</Badge>
-        : <Badge className="h-7 bg-warn px-2.5 text-sm text-warn-foreground">Due in {mins} min</Badge>)}
+        ? <Badge variant="destructive">Late</Badge>
+        : <Badge>Due in {mins} min</Badge>)}
       <span className="ml-auto truncate text-sm text-muted-foreground">
         {view === 'pickup' ? plural(orders.length, 'order') : left.length ? plural(units(left), 'item') + ' left' : 'All packed'}
       </span>
@@ -53,7 +53,7 @@ function TimeHeading({ time, orders, view }: { time: string; orders: Order[]; vi
 export default function App() {
   const { gate, email, signedIn } = useSyncExternalStore(onSession, getSession)
   const { orders, message, upToDate } = useSyncExternalStore(onList, getList)
-  const rail = useMediaQuery(RAIL)
+  const mobile = useIsMobile()
   const [view, setView] = useState<View>(startView)
   const [filter, setFilter] = useState<Filter>('todo')
   const [search, setSearch] = useState('')
@@ -94,10 +94,10 @@ export default function App() {
     return { all, waiting: waiting.length, todo: todo.length, ready: waiting.length - todo.length, gone: all.length - waiting.length, check: all.filter((o) => o.check).length, units: units(todo.flatMap((o) => o.left)) }
   }, [orders])
 
-  const tabs = [
-    { v: 'pack', name: 'Pack', note: plural(counts.todo, 'order'), icon: ListChecksIcon },
-    { v: 'pickup', name: 'Pickup', note: counts.ready + ' ready', icon: ShoppingBagIcon },
-    { v: 'totals', name: 'Totals', note: counts.units + ' to pack', icon: SigmaIcon },
+  const screens = [
+    { v: 'pack', name: 'Pack', count: counts.todo, icon: ListChecksIcon },
+    { v: 'pickup', name: 'Pickup', count: counts.waiting, icon: ShoppingBagIcon },
+    { v: 'totals', name: 'Totals', count: counts.units, icon: SigmaIcon },
   ] as const
   const filters: [Filter, string, number][] = view === 'pack'
     ? [['todo', 'To pack', counts.todo], ['done', 'Packed', counts.ready], ...(counts.check ? [['check', 'To check', counts.check] as [Filter, string, number]] : [])]
@@ -112,42 +112,39 @@ export default function App() {
     : view === 'pack' ? (filter === 'todo' ? 'Everything is packed' : 'Nothing packed and waiting')
     : filter === 'todo' ? 'Every order has been picked up' : 'No orders picked up yet'
 
-  const title = (
-    <div className="flex min-w-0 items-center gap-2.5 md:shrink-0 short:shrink-0">
-      <img src="./icon.png" alt="Bakers Delight" width="32" height="32" className="size-8 shrink-0 rounded-md" />
-      <h1 className="truncate text-lg font-semibold">Christmas orders</h1>
-    </div>
-  )
+  const logo = <img src="./icon.png" alt="Bakers Delight" width="32" height="32" className="size-8 shrink-0 rounded-md" />
+  const title = <h1 className="truncate font-medium">Christmas orders</h1>
   const menu = (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button id="account" data-no-renew variant="ghost" aria-label="Account and sign out" className="size-11 rounded-full"><CircleUserRoundIcon className="size-6" /></Button>
+      <DropdownMenuTrigger render={<Button id="account" data-no-renew variant="ghost" size="icon" aria-label="Account and sign out" className="ml-auto size-11" />}>
+        <CircleUserRoundIcon className="size-5" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto max-w-[calc(100vw-1rem)] min-w-60">
+      <DropdownMenuContent align="end" className="w-auto min-w-56">
         {(signedIn || email) && (
           <>
-            <DropdownMenuLabel className="px-3 py-2 text-sm font-normal wrap-anywhere">Signed in{email && <> as <span className="block text-base font-medium text-foreground">{email}</span></>}</DropdownMenuLabel>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="wrap-anywhere">{email ? 'Signed in as ' + email : 'Signed in'}</DropdownMenuLabel>
+              <DropdownMenuItem id="sign-out" className="h-11" onClick={signOut}><LogOutIcon />Sign out</DropdownMenuItem>
+            </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem id="sign-out" className="min-h-12 gap-3 px-3 text-base" onSelect={signOut}><LogOutIcon className="size-5" />Sign out</DropdownMenuItem>
           </>
         )}
-        <DropdownMenuItem asChild className="min-h-12 gap-3 px-3 text-base"><a href="about.html"><InfoIcon className="size-5" />About and privacy</a></DropdownMenuItem>
+        <DropdownMenuItem className="h-11" render={<a href="about.html" />}><InfoIcon />About and privacy</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
-  const page = 'flex min-h-dvh flex-col pr-[env(safe-area-inset-right)]'
-  const bar = 'sticky top-0 z-20 border-b bg-card pt-[env(safe-area-inset-top)]'
-  const body = 'mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-4 pt-4 pb-4 short:gap-2.5 short:px-3 short:pt-2.5'
+  const bar = 'sticky top-0 z-10 flex flex-wrap items-center gap-x-2 border-b bg-background px-4 pt-[env(safe-area-inset-top)] pr-[max(1rem,env(safe-area-inset-right))]'
+  const body = '@container mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 p-4 pr-[max(1rem,env(safe-area-inset-right))]'
 
   if (!orders) {
     return (
-      <div className={cn(page, 'pl-[env(safe-area-inset-left)]')}>
-        <header className="border-b bg-card pt-[env(safe-area-inset-top)]"><div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 short:h-12">{title}{menu}</div></header>
-        <main className={cn(body, 'pb-[max(1rem,env(safe-area-inset-bottom))]')}>
+      <div className="flex min-h-svh flex-col pb-[env(safe-area-inset-bottom)]">
+        <header className={cn(bar, 'min-h-14 pl-[max(1rem,env(safe-area-inset-left))]')}>{logo}{title}{menu}</header>
+        <main className={cn(body, 'pl-[max(1rem,env(safe-area-inset-left))]')}>
           {message && <Message text={message} />}
           {gate?.kind === 'first' ? <Intro problem={gate.problem} /> : gate ? <Gatekeeper gate={gate} /> : (
-            <div role="status" aria-label="Loading orders" className="grid gap-4 md:grid-cols-2 short:grid-cols-2">
-              {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-44 rounded-xl" />)}
+            <div role="status" aria-label="Loading orders" className={GRID}>
+              {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-44" />)}
             </div>
           )}
         </main>
@@ -156,81 +153,88 @@ export default function App() {
   }
 
   return (
-    <Tabs value={view} onValueChange={(v) => go(v as View)} orientation={rail ? 'vertical' : 'horizontal'} className="gap-0">
-      <div className={cn(page, 'pb-[calc(5.25rem+env(safe-area-inset-bottom))] rail:pb-0 rail:pl-[calc(6.5rem+env(safe-area-inset-left))] short:pl-[calc(5.5rem+env(safe-area-inset-left))]')}>
-        <header className={bar}>
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 pt-1.5 pb-3 md:flex-nowrap md:py-3 short:flex-nowrap short:px-3 short:py-1.5">
-            {title}
-            <InputGroup className="order-last h-12 border-border bg-background md:order-none md:ml-auto md:max-w-md short:order-none short:h-11 short:max-w-none short:flex-1">
-              <InputGroupAddon><SearchIcon className="size-5" /></InputGroupAddon>
-              <InputGroupInput id="search" type="search" enterKeyHint="search" autoComplete="off" aria-label="Find a name, phone or item" placeholder="Find a name, phone or item"
-                className="h-full text-base md:text-base [&::-webkit-search-cancel-button]:hidden" value={search} onChange={(e) => { setSearch(e.target.value); setOpen('') }} />
-              {search && <InputGroupAddon align="inline-end"><InputGroupButton aria-label="Clear search" className="size-10" onClick={() => setSearch('')}><XIcon className="size-5" /></InputGroupButton></InputGroupAddon>}
-            </InputGroup>
-            {menu}
-          </div>
+    <SidebarProvider className="[--sidebar-width-icon:calc(3.75rem+env(safe-area-inset-left))]! [--sidebar-width:calc(14rem+env(safe-area-inset-left))]! sideways:[--sidebar-width:calc(11.5rem+env(safe-area-inset-left))]!">
+      {!mobile && (
+        <Sidebar collapsible="icon" className="pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)]">
+          <SidebarHeader className="h-14 flex-row items-center px-3.5">{logo}<div className="min-w-0 text-sm group-data-[collapsible=icon]:hidden">{title}</div></SidebarHeader>
+          <SidebarContent>
+            <SidebarGroup>
+              <SidebarMenu>
+                {screens.map(({ v, name, count, icon: Icon }) => (
+                  <SidebarMenuItem key={v}>
+                    <SidebarMenuButton data-screen={v} size="lg" isActive={view === v} aria-current={view === v ? 'page' : undefined} onClick={() => go(v)}
+                      className="px-3.5 group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:px-3.5! data-active:[&_svg]:text-brand">
+                      <Icon aria-hidden /><span>{name}</span>
+                    </SidebarMenuButton>
+                    <SidebarMenuBadge className="right-2 top-3.5!">{count}</SidebarMenuBadge>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroup>
+          </SidebarContent>
+        </Sidebar>
+      )}
+      <SidebarInset className="min-w-0">
+        <header className={cn(bar, mobile ? 'pb-2' : 'h-[calc(3.5rem+env(safe-area-inset-top))] flex-nowrap pl-2')}>
+          {mobile ? <>{logo}{title}</> : <SidebarTrigger className="size-11" />}
+          <InputGroup className={cn('h-11', mobile ? 'order-last' : 'max-w-md')}>
+            <InputGroupAddon><SearchIcon /></InputGroupAddon>
+            <InputGroupInput id="search" type="search" enterKeyHint="search" autoComplete="off" aria-label="Find a name, phone or item" placeholder="Find a name, phone or item"
+              className="text-base [&::-webkit-search-cancel-button]:hidden" value={search} onChange={(e) => { setSearch(e.target.value); setOpen('') }} />
+            {search && <InputGroupAddon align="inline-end"><InputGroupButton aria-label="Clear search" className="size-10" onClick={() => setSearch('')}><XIcon /></InputGroupButton></InputGroupAddon>}
+          </InputGroup>
+          {menu}
         </header>
 
-        <main className={body}>
+        <div className={cn(body, mobile && 'pb-[calc(5rem+env(safe-area-inset-bottom))]')}>
           {message && <Message text={message} />}
           {gate && gate.kind !== 'first' && <Gatekeeper gate={gate} />}
           {gate?.kind === 'first' && <Intro problem={gate.problem} />}
           {view !== 'totals' && !q && (
-            <ToggleGroup type="single" spacing={2} value={filter} onValueChange={(f) => f && go(view, f as Filter)} aria-label="Which orders to show" className="max-w-full flex-wrap">
-              {filters.map(([f, name, n]) => (
-                <ToggleGroupItem key={f} value={f} variant="outline" className="h-11 rounded-full bg-card px-4 text-base data-[state=on]:border-foreground data-[state=on]:bg-foreground data-[state=on]:text-background">
-                  {name} <span className="tabular-nums">{n}</span>
-                </ToggleGroupItem>
-              ))}
+            <ToggleGroup variant="outline" value={[filter]} onValueChange={([f]) => f && go(view, f as Filter)} aria-label="Which orders to show">
+              {filters.map(([f, name, n]) => <ToggleGroupItem key={f} value={f} className="h-11">{name} <span className="text-muted-foreground tabular-nums">{n}</span></ToggleGroupItem>)}
             </ToggleGroup>
           )}
-          {(['pack', 'pickup'] as const).map((v) => (
-            <TabsContent key={v} value={v} className="flex-none text-base">
-              <div className="grid grid-cols-1 items-start gap-x-4 gap-y-5 min-[640px]:grid-cols-2 xl:grid-cols-3 short:gap-x-3 short:gap-y-3">
-                {groupByTime(shown).map(([time, list]) => (
-                  <section key={time} className={cn('flex flex-col gap-2.5 short:gap-1.5', list.length > 1 && 'min-[640px]:col-span-2', list.length > 2 && 'xl:col-span-3')}>
-                    <TimeHeading time={time} orders={list} view={v} />
-                    <div className={cn('grid items-start gap-3', list.length > 1 && 'min-[640px]:grid-cols-2 min-[640px]:gap-x-4 short:gap-x-3', list.length > 2 && 'xl:grid-cols-3')}>
-                      {list.map((o) => v === 'pack' ? <PackCard key={o.k} order={o} act={act} />
-                        : <PickupCard key={o.k} order={o} act={act} open={open === o.k} setOpen={(on) => setOpen(on ? o.k : '')} />)}
-                    </div>
-                  </section>
-                ))}
-              </div>
-            </TabsContent>
-          ))}
-          <TabsContent value="totals" className="flex-none text-base">
-            <div className="grid items-start gap-3 min-[640px]:grid-cols-2 xl:grid-cols-3">
-              {totals.map((t) => <TotalCard key={t.k} total={t} act={act} open={open === t.k} setOpen={(on) => setOpen(on ? t.k : '')} />)}
+          {view === 'totals' ? (
+            <div className={GRID}>{totals.map((t) => <TotalCard key={t.k} total={t} act={act} open={open === t.k} setOpen={(on) => setOpen(on ? t.k : '')} />)}</div>
+          ) : (
+            <div className={GRID}>
+              {groupByTime(shown).map(([time, list]) => (
+                <section key={time} className={cn('grid gap-2', list.length > 1 && '@lg:col-span-2', list.length > 2 && '@5xl:col-span-3')}>
+                  <TimeHeading time={time} orders={list} view={view} />
+                  <div className={cn('grid items-start gap-4', list.length > 1 && '@lg:grid-cols-2', list.length > 2 && '@5xl:grid-cols-3')}>
+                    {list.map((o) => view === 'pack' ? <PackCard key={o.k} order={o} act={act} />
+                      : <PickupCard key={o.k} order={o} act={act} open={open === o.k} setOpen={(on) => setOpen(on ? o.k : '')} />)}
+                  </div>
+                </section>
+              ))}
             </div>
-          </TabsContent>
+          )}
           {(view === 'totals' ? !totals.length : !shown.length) && (
             <Empty className="flex-none">
               <EmptyHeader>
                 <EmptyMedia variant="icon">{q ? <SearchXIcon /> : <ListChecksIcon />}</EmptyMedia>
-                <EmptyTitle className="text-lg">{nothing}</EmptyTitle>
-                {q && <EmptyDescription className="text-base">Try part of the name, the phone number or an item.</EmptyDescription>}
+                <EmptyTitle>{nothing}</EmptyTitle>
+                {q && <EmptyDescription>Try part of the name, the phone number or an item.</EmptyDescription>}
               </EmptyHeader>
             </Empty>
           )}
-          <p className="mt-auto pt-4 text-center text-sm text-muted-foreground">Up to date at {upToDate}. Checks for changes every 10 seconds.</p>
-        </main>
-      </div>
+          <p className="mt-auto text-center text-xs text-muted-foreground">Up to date at {upToDate}. Checks for changes every 10 seconds.</p>
+        </div>
+      </SidebarInset>
 
-      <nav aria-label="Screens" className="fixed inset-x-0 bottom-0 z-30 border-t bg-card pb-[env(safe-area-inset-bottom)] rail:inset-y-0 rail:right-auto rail:border-t-0 rail:border-r rail:pt-[env(safe-area-inset-top)] rail:pl-[env(safe-area-inset-left)]">
-        <TabsList className="mx-auto grid h-auto! w-full max-w-xl grid-cols-3 gap-1.5 rounded-none bg-transparent p-2 rail:h-full! rail:w-26 rail:grid-cols-1 rail:content-start rail:gap-2 short:w-22 short:auto-rows-fr short:content-stretch short:gap-1 short:p-1.5">
-          {tabs.map(({ v, name, note, icon: Icon }) => (
-            <TabsTrigger key={v} value={v} className="h-auto min-h-16 flex-col justify-center! gap-0.5 px-1 py-1.5 whitespace-normal text-muted-foreground after:hidden data-active:bg-secondary! data-active:text-foreground! data-active:shadow-none! data-active:[&_svg]:text-brand rail:min-h-20 short:h-full short:min-h-0">
-              <Icon className="size-5!" aria-hidden />
-              <span className="text-base leading-tight font-semibold">{name}</span>
-              <span className="text-xs leading-tight tabular-nums">{note}</span>
-            </TabsTrigger>
+      {mobile && (
+        <nav aria-label="Screens" className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-3 gap-1 border-t bg-background p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+          {screens.map(({ v, name, icon: Icon }) => (
+            <Button key={v} data-screen={v} variant="ghost" aria-current={view === v ? 'page' : undefined} onClick={() => go(v)}
+              className="h-14 flex-col gap-1 text-muted-foreground aria-[current]:text-foreground aria-[current]:[&_svg]:text-brand">
+              <Icon className="size-5" aria-hidden />{name}
+            </Button>
           ))}
-        </TabsList>
-      </nav>
-      <Toaster position={rail ? 'bottom-right' : 'bottom-center'} offset={16}
-        mobileOffset={{ bottom: rail ? 'calc(12px + env(safe-area-inset-bottom))' : 'calc(5.75rem + env(safe-area-inset-bottom))', left: rail ? 'calc(6.25rem + env(safe-area-inset-left))' : 12, right: 12 }}
-        toastOptions={{ classNames: { toast: 'text-base!', title: 'text-base! font-medium!', actionButton: 'h-10! px-4! text-base! bg-primary! text-primary-foreground!' } }} />
-    </Tabs>
+        </nav>
+      )}
+      <Toaster position={mobile ? 'bottom-center' : 'bottom-right'} mobileOffset={mobile ? { bottom: 'calc(4.75rem + env(safe-area-inset-bottom))' } : undefined}
+        toastOptions={{ classNames: { actionButton: 'h-9! px-3!' } }} />
+    </SidebarProvider>
   )
 }
