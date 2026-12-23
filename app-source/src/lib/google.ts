@@ -277,7 +277,7 @@ async function readAll() {
   // Rows with nothing in them: first the ones under the orders, then gaps in between.
   const last = rows.at(-1)?.row ?? 0
   const empty = all.filter(isEmpty).map((r) => r.row)
-  return { all, rows, empty: [...empty.filter((n) => n > last), ...empty.filter((n) => n < last)], asExpected: found.slice(0, NEEDED).every(Boolean), packed: found[TICKS[0]], picked: found[TICKS[1]], hasPaid, hasPickedAt, hasMissing, hasPaper }
+  return { all, rows, empty: [...empty.filter((n) => n > last), ...empty.filter((n) => n < last)], asExpected: !wrong.length, packed: found[TICKS[0]], picked: found[TICKS[1]], hasPaid, hasPickedAt, hasMissing, hasPaper }
 }
 async function write(changes: Change[]) {
   const { rows, packed, picked, hasPaid, hasMissing } = await readAll()
@@ -327,7 +327,7 @@ export function overwritten(rows: Row[]) {
 }
 const KEY = ['time', 'customer', 'phone', 'item', 'qty', 'notes'] as const
 /** The order that is now in the row this one was added to, when this one is nowhere to be found. */
-const takenBy = (a: NewRow, rows: Row[]) => rows.some((r) => r.key === a.key) ? undefined : rows.find((r) => r.row === a.row && r.customer !== a.cells.customer)
+const takenBy = (a: NewRow, rows: Row[]) => rows.some((r) => r.key === a.key) ? undefined : rows.find((r) => r.row === a.row && (r.customer || r.item) && r.customer !== a.cells.customer)
 
 /**
  * Corrects, empties and adds rows. `plan` gets the sheet as it is now and throws if the order is not what the person was looking at.
