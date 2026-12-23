@@ -47,8 +47,7 @@ export function PackCard({ order, act }: { order: Order; act: Act }) {
       <CardHeader className="min-h-14 items-center content-center">
         <CardTitle className="wrap-anywhere"><h3>{order.customer}</h3></CardTitle>
         <CardAction className="row-span-1 self-center">
-          {order.gone ? <Done>Picked up</Done> : !order.left.length ? <Done>Packed</Done> : order.left.length > 1 &&
-            <Button variant="outline" className="h-11" onClick={() => act(order, order.left, 'packed', true, order.customer + ' is packed')}>Pack all</Button>}
+          {order.gone ? <Done>Picked up</Done> : !order.left.length && <Done>Packed</Done>}
         </CardAction>
       </CardHeader>
       <CardContent className="px-0">{order.items.map((r) => <ItemRow key={r.row} row={r} order={order} act={act} />)}</CardContent>
