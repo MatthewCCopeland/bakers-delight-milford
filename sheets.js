@@ -126,6 +126,7 @@ async function api(path, body) {
 function expire() {
   token = null; store(localStorage, 'token', null);
   if (ONE ? chosen() : store(localStorage, 'email')) ask('Google needs a quick sign-in every hour. Any ticks you make are kept and saved after it.', false, false, 'Carry on');
+  else if (ONE) ask('Use the Google account the order list was shared with. The first time, Google calls this app ' + location.host + '. Tap Continue, then tap the Bakers Delight sheet and confirm.');
   else ask('Sign in with the Google account the order list was shared with.');
 }
 const rowKey = c => JSON.stringify([0, 1, 2, 3, 4, 7].map(i => c[i].trim()));
