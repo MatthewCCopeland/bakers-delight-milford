@@ -64,12 +64,13 @@ function Payment({ paid }: { paid: string }) {
 }
 
 /** The part of a folding card that is always on screen. */
-function FoldTrigger({ title, note, extra, children }: { title: string; note: string; extra?: React.ReactNode; children: React.ReactNode }) {
+function FoldTrigger({ title, note, when, extra, children }: { title: string; note: string; when?: string; extra?: React.ReactNode; children: React.ReactNode }) {
   return (
     <CollapsibleTrigger render={<Button variant="ghost" className="group/trigger h-auto min-h-14 w-full gap-2 rounded-none px-4 py-2 text-left whitespace-normal" />}>
       <span className="min-w-0 flex-1">
         <span className="block text-base leading-snug wrap-anywhere">{title}</span>
         <span className="block font-normal text-muted-foreground">{note}</span>
+        {when && <span className="block font-normal text-muted-foreground">{when}</span>}
         {extra && <span className="mt-1 flex">{extra}</span>}
       </span>
       {children}
@@ -85,7 +86,7 @@ export function PickupCard({ order, act, open, setOpen }: { order: Order; act: A
     <Card data-order={order.customer} className="gap-0 py-0">
       <Collapsible open={open} onOpenChange={setOpen}>
         <FoldTrigger title={order.customer} note={plural(units(order.items), 'item') + (order.phone && ', ' + order.phone)}
-          extra={order.paid !== null && <Payment paid={order.paid} />}>
+          when={order.gone && order.pickedAt ? 'Picked up at ' + order.pickedAt : ''} extra={order.paid !== null && <Payment paid={order.paid} />}>
           {order.gone ? <Done>Picked up</Done> : left ? <Todo>{left + ' not packed'}</Todo> : <Done>Ready</Done>}
         </FoldTrigger>
         <CollapsibleContent>

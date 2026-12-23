@@ -14,10 +14,11 @@ export type Row = {
   notes: string
   check: string
   paid: string | null // what the sheet says, or null when it has no Paid column
+  pickedAt: string | null // the same for Picked up at
 }
 export type Field = 'packed' | 'picked' | 'paid'
 export type Value = boolean | string // true or false for a tick, words for Paid
-export type Change = { row: number; key: string; field: Field; value: Value }
+export type Change = { row: number; key: string; field: Field; value: Value; at?: string } // at: when it was picked up, saved with that tick
 
 /** What stands between this person and the orders, if anything. */
 export type Gate =
@@ -51,8 +52,9 @@ declare global {
 }
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file' // only files the person picks, not all their sheets
-const FIRST_ROW = 5 // columns: time, customer, phone, item, qty, packed, picked up, notes, needs checking, paid. Headings are in the row above.
+const FIRST_ROW = 5 // columns: time, customer, phone, item, qty, packed, picked up, notes, needs checking, paid, picked up at. Headings are in the row above.
 const COLUMN: Record<Field, string> = { packed: 'F', picked: 'G', paid: 'J' }
+const PICKED_AT = 'K'
 const SHEET_ID = /^[\w-]{25,}$/
 
 // Browsers can refuse storage, for example in private tabs. The page still works, it just forgets.
@@ -225,14 +227,15 @@ async function api(path: string, body?: unknown) {
 }
 const rowKey = (c: string[]) => JSON.stringify([0, 1, 2, 3, 4, 7].map((i) => c[i].trim()))
 async function read(): Promise<Row[]> {
-  const data = await api('/Orders!A' + (FIRST_ROW - 1) + ':J')
+  const data = await api('/Orders!A' + (FIRST_ROW - 1) + ':' + PICKED_AT)
   const [headings = [], ...lines] = (data.values ?? []) as unknown[][]
-  const hasPaid = String(headings[9] ?? '').trim().toLowerCase() === 'paid'
+  const has = (n: number, name: string) => String(headings[n] ?? '').trim().toLowerCase() === name
+  const hasPaid = has(9, 'paid'), hasPickedAt = has(10, 'picked up at')
   return lines.map((v, i) => {
-    const c = Array.from({ length: 10 }, (_, n) => String(v[n] ?? ''))
+    const c = Array.from({ length: 11 }, (_, n) => String(v[n] ?? ''))
     return {
       row: FIRST_ROW + i, key: rowKey(c), time: c[0].trim(), customer: c[1].trim(), phone: c[2].trim(), item: c[3].trim(), qty: c[4].trim(),
-      packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(), paid: hasPaid ? c[9].trim() : null,
+      packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(), paid: hasPaid ? c[9].trim() : null, pickedAt: hasPickedAt ? c[10].trim() : null,
     }
   }).filter((r) => r.customer || r.item)
 }
@@ -248,9 +251,11 @@ async function write(changes: Change[]) {
       if (same.length !== 1) throw new Error('LIST_CHANGED')
       hit = same[0]
     }
-    return { row: hit.row, key: ch.key, range: 'Orders!' + COLUMN[ch.field] + hit.row, values: [[ch.value]] }
+    const data = [{ range: 'Orders!' + COLUMN[ch.field] + hit.row, values: [[ch.value]] }]
+    if (ch.at !== undefined && hit.pickedAt !== null) data.push({ range: 'Orders!' + PICKED_AT + hit.row, values: [[ch.at]] })
+    return { row: hit.row, key: ch.key, data }
   })
-  await api(':batchUpdate', { valueInputOption: 'RAW', data: cells.map((c) => ({ range: c.range, values: c.values })) })
+  await api(':batchUpdate', { valueInputOption: 'RAW', data: cells.flatMap((c) => c.data) })
   const fresh = await read()
   if (!cells.every((c) => fresh.some((r) => r.row === c.row && r.key === c.key))) throw new Error('LIST_CHANGED')
   return fresh

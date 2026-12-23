@@ -13,6 +13,7 @@ export type Order = {
   gone: boolean // everything picked up
   check: boolean // someone needs to check the handwriting
   paid: string | null // Paid, Unpaid, anything else the sheet says, '' when nobody wrote it down, or null without a Paid column
+  pickedAt: string // the latest time anything in it was picked up, '' when not known
 }
 export type Total = { k: string; name: string; all: number; packed: number; lines: { row: Row; order: Order }[] }
 
@@ -56,7 +57,7 @@ export function groupOrders(rows: Row[]): Order[] {
     // A phone number written on only some of an order's rows must not split it into two cards.
     const known = phones.get(who(r))
     const k = who(r) + (digits(r) || (r.customer && known?.size === 1 ? [...known][0] : ''))
-    const o = map.get(k) ?? { k, time: r.time, at: minutes(r.time), customer: r.customer || 'No name', phone: '', items: [], left: [], gone: false, check: false, paid: null }
+    const o = map.get(k) ?? { k, time: r.time, at: minutes(r.time), customer: r.customer || 'No name', phone: '', items: [], left: [], gone: false, check: false, paid: null, pickedAt: '' }
     o.items.push(r)
     o.phone ||= r.phone
     map.set(k, o)
@@ -67,6 +68,7 @@ export function groupOrders(rows: Row[]): Order[] {
     o.gone = o.items.every((x) => x.picked)
     o.check = o.items.some((x) => x.check)
     o.paid = payment(o.items)
+    o.pickedAt = o.items.filter((x) => x.picked && x.pickedAt).map((x) => x.pickedAt!).sort((a, b) => minutes(a) - minutes(b)).at(-1) ?? ''
   })
   return orders
 }
@@ -108,7 +110,7 @@ function publish(change: Partial<List> = {}) {
   // Ticks that are not saved yet stay on screen over whatever the sheet last said.
   const shown = rows?.map((r) => {
     const o = { ...r }
-    queue.flat().forEach((c) => { if (c.row === r.row && c.key === r.key) Object.assign(o, { [c.field]: c.value }) })
+    queue.flat().forEach((c) => { if (c.row === r.row && c.key === r.key) Object.assign(o, { [c.field]: c.value }, c.at !== undefined && r.pickedAt !== null && { pickedAt: c.at }) })
     return o
   })
   list = { ...list, ...change, orders: shown ? groupOrders(shown) : null }
@@ -143,10 +145,20 @@ export async function refresh() {
 let lastTouch = Date.now()
 let onFailed = () => {}
 export const whenSaveFails = (fn: () => void) => { onFailed = fn }
+/** The time at the bakery, written like the pickup times in the sheet: 9:42 am. */
+const timeNow = () => new Date().toLocaleTimeString('en-NZ', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s/g, ' ')
+
+/** `value` can also work out what each row goes back to, for Undo. A pickup time then goes back too. */
 export function tick(items: Row[], field: Field, value: Value | ((row: Row) => Value)) {
   if (!items.length) return
   stamp++
-  queue.push(items.map((x) => ({ row: x.row, key: x.key, field, value: typeof value === 'function' ? value(x) : value })))
+  const now = timeNow()
+  queue.push(items.map((x) => {
+    const v = typeof value === 'function' ? value(x) : value
+    const change: Change = { row: x.row, key: x.key, field, value: v }
+    if (field === 'picked') change.at = !v ? '' : typeof value === 'function' ? x.pickedAt ?? '' : now
+    return change
+  }))
   publish()
   void pump()
 }
