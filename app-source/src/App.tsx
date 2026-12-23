@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeftIcon, CircleUserRoundIcon, FileSpreadsheetIcon, InfoIcon, ListChecksIcon, LogOutIcon, SearchIcon, SearchXIcon, ShieldCheckIcon, ShoppingBagIcon, SigmaIcon, XIcon } from 'lucide-react'
+import { ArrowLeftIcon, CheckCheckIcon, CircleUserRoundIcon, FileSpreadsheetIcon, InfoIcon, ListChecksIcon, LogOutIcon, PlusIcon, SearchIcon, SearchXIcon, ShieldCheckIcon, ShoppingBagIcon, SigmaIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -10,26 +10,27 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 import { Skeleton } from '@/components/ui/skeleton'
 import { Toaster } from '@/components/ui/sonner'
 import { Sidebar, SidebarContent, SidebarGroup, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Toggle } from '@/components/ui/toggle'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { getSession, onSession, sheetLink, signOut, type Row } from '@/lib/google'
-import { clock, getList, matches, minutes, onList, plural, tick, totalUp, units, whenSaveFails, type Order } from '@/lib/orders'
+import { getSession, onSession, sheetLink, signOut, whenUnsure, type Row } from '@/lib/google'
+import { putBack, startDraft, whyNotSaved, type Draft, type Removed } from '@/lib/edit'
+import { clock, getList, matches, onList, plural, setEditing, stageOf, STAGES, tick, totalUp, units, whenSaveFails, type Order, type Stage, type Step } from '@/lib/orders'
+import { minutes } from '@/lib/cells'
 import { fly, glide, highlight } from '@/lib/motion'
 import { cn } from '@/lib/utils'
-import { PackCard, PickupCard, TotalCard, type Act } from '@/screens/order-cards'
+import { OrderCard, TotalCard, type Actions } from '@/screens/order-cards'
+import { OrderForm } from '@/screens/order-form'
 import { Gatekeeper, Intro, Message } from '@/screens/sign-in'
 
-type View = 'pack' | 'pickup' | 'totals'
-type Filter = 'todo' | 'done' | 'check'
-type Place = 'pickup' | 'todo' | 'done' // the Pickup screen, or one of the filters
-const place = (to: Place) => document.querySelector(to === 'pickup' ? '[data-screen=pickup]' : `[data-filter=${to}]`)
+type View = Stage | 'totals'
+const place = (to: Stage) => document.querySelector(`[data-screen=${to}]`)
 const UNDO = 'undo'
 const HOLD = 1000 // how long the ring in order-cards.tsx takes
 const GRID = 'grid items-start gap-4 @lg:grid-cols-2 @5xl:grid-cols-3'
 
 // Kept for this tab only, so renewing the sign-in brings people back to the screen they were on.
 function startView(): View {
-  try { const v = sessionStorage.getItem('view'); return v === 'pickup' || v === 'totals' ? v : 'pack' } catch { return 'pack' }
+  try { const v = sessionStorage.getItem('view'); return v === 'ready' || v === 'gone' || v === 'totals' ? v : 'pack' } catch { return 'pack' }
 }
 
 function groupByTime(orders: Order[]) {
@@ -38,7 +39,7 @@ function groupByTime(orders: Order[]) {
   return [...times]
 }
 
-function TimeHeading({ time, orders, view }: { time: string; orders: Order[]; view: View }) {
+function TimeHeading({ time, orders, packing }: { time: string; orders: Order[]; packing: boolean }) {
   const now = clock()
   const left = orders.flatMap((o) => (o.gone ? [] : o.left))
   const at = minutes(time) // 9999 for words like Morning, which are never late
@@ -46,11 +47,11 @@ function TimeHeading({ time, orders, view }: { time: string; orders: Order[]; vi
   return (
     <div data-flip={'at ' + time} className="flex items-center gap-2">
       <h2 className="text-lg font-semibold whitespace-nowrap tabular-nums">{time || 'No pickup time'}</h2>
-      {view === 'pack' && left.length > 0 && mins <= 30 && (mins < 0
+      {packing && left.length > 0 && mins <= 30 && (mins < 0
         ? <Badge variant="destructive">Late</Badge>
         : <Badge>Due in {mins} min</Badge>)}
       <span className="ml-auto truncate text-sm text-muted-foreground">
-        {view === 'pickup' ? plural(orders.length, 'order') : left.length ? plural(units(left), 'item') + ' left' : 'All packed'}
+        {!packing ? plural(orders.length, 'order') : left.length ? plural(units(left), 'item') + ' left' : 'All packed'}
       </span>
     </div>
   )
@@ -61,16 +62,16 @@ export default function App() {
   const { orders, message, upToDate } = useSyncExternalStore(onList, getList)
   const mobile = useIsMobile()
   const [view, setView] = useState<View>(startView)
-  const [filter, setFilter] = useState<Filter>('todo')
+  const [onlyChecks, setOnlyChecks] = useState(false)
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState('')
   // Orders finished on this screen wait while a ring fills. Then they fly to their next place.
   const [keep, setKeep] = useState<ReadonlySet<string>>(new Set())
+  const [draft, setDraft] = useState<Draft | null>(null)
   // The last tick of an order isn't saved until someone confirms the order. So no other phone sees it as ready before that,
   // and if this page closes first, the order still has an item left to pack.
   const [held, setHeld] = useState<ReadonlySet<string>>(new Set())
-  const isHeld = (r: Row) => held.has(r.row + r.key) && !r.packed && !r.picked
-  const [flying, setFlying] = useState<Place[]>([])
+  const [flying, setFlying] = useState<Stage[]>([])
   const [cameFrom, setCameFrom] = useState<{ open: string; search: string; y: number } | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const touched = useRef(0)
@@ -80,14 +81,17 @@ export default function App() {
 
   useEffect(() => {
     whenSaveFails(() => toast.dismiss(UNDO))
+    whenUnsure((text) => toast.warning(text, { duration: Infinity, closeButton: true }))
     const touch = () => { touched.current = Date.now() }
     const events = ['pointerdown', 'pointerup', 'scroll']
     events.forEach((type) => addEventListener(type, touch, { passive: true }))
     return () => events.forEach((type) => removeEventListener(type, touch))
   }, [])
 
-  const go = (v: View, f: Filter = 'todo') => {
-    setCameFrom(null); setView(v); setFilter(f); setOpen(''); setKeep(new Set())
+  useEffect(() => setEditing(!!draft), [draft])
+
+  const go = (v: View) => {
+    moved.current = 0; setCameFrom(null); setView(v); setOnlyChecks(false); setOpen(''); setKeep(new Set())
     if (v !== view) setSearch('')
     try { sessionStorage.setItem('view', v) } catch { /* only a convenience */ }
     scrollTo(0, 0)
@@ -95,7 +99,7 @@ export default function App() {
   /** From Totals to one order, and back to the same spot. */
   const goTo = (o: Order) => {
     const spot = { open, search, y: scrollY }
-    flushSync(() => { go(o.left.length ? 'pack' : 'pickup', o.gone ? 'done' : 'todo'); setCameFrom(spot) })
+    flushSync(() => { go(stageOf(o)); setCameFrom(spot) })
     const card = document.querySelector(`[data-flip="${CSS.escape(o.k)}"]`)
     card?.scrollIntoView({ block: 'center' })
     highlight(card)
@@ -105,54 +109,58 @@ export default function App() {
     scrollTo(0, cameFrom!.y)
   }
   const release = (rows: Row[]) => setHeld((h) => new Set([...h].filter((x) => !rows.some((r) => r.row + r.key === x))))
-  const act: Act = (order, rows, field, value, said) => {
+  /** Saves one or more things about an order. Undo puts back what each row said before. */
+  const save = (order: Order, steps: Step[], said?: string) => {
     if (Date.now() - moved.current < 300) return // the list was still closing up, so this tap was meant for another order
-    if (field === 'packed' && view !== 'pickup') {
-      const [row] = rows, waiting = order.items.filter(isHeld)
-      if (value && order.left.every((r) => r === row || isHeld(r))) { setHeld((h) => new Set(h).add(row.row + row.key)); toast.dismiss(UNDO); return }
-      if (!value && waiting.length) {
-        release(waiting)
-        if (waiting.includes(row)) return
-        tick(waiting, 'packed', true) // no longer the last one
-      }
-    }
-    save(order, rows, field, value, said)
-  }
-  const confirm = (order: Order) => {
-    save(order, order.items.filter(isHeld), 'packed', true, order.customer + ' is packed. Ready in Pickup')
-    release(order.items)
-  }
-  const save: Act = (order, rows, field, value, said) => {
-    const change = (to: Parameters<typeof tick>[2]) => {
+    const run = (back: boolean) => {
       const settle = glide(listRef.current)
       touched.current = Date.now()
       flushSync(() => {
         setKeep((k) => new Set(k).add(order.k))
-        tick(rows, field, to)
+        tick(steps, back)
       })
       settle()
     }
-    change(value)
-    if (!said) { toast.dismiss(UNDO); return }
-    const undo = () => change((r) => r[field] ?? '') // back to what each row said before
-    toast(said, { id: UNDO, duration: 8000, action: { label: 'Undo', onClick: undo } })
+    run(false)
+    if (said) toast(said, { id: UNDO, duration: 8000, action: { label: 'Undo', onClick: () => run(true) } })
+    else toast.dismiss(UNDO)
+  }
+  const can: Actions = {
+    held: (r) => held.has(r.row + r.key) && !r.packed && !r.picked,
+    tick(order, row) {
+      if (row.picked) { toast('That item has already been picked up'); return }
+      const waiting = order.items.filter(can.held)
+      if (waiting.includes(row)) { release([row]); return }
+      if (!row.packed && order.left.every((r) => r === row || can.held(r))) { setHeld((h) => new Set(h).add(row.row + row.key)); toast.dismiss(UNDO); return }
+      release(waiting)
+      // Whatever was held is no longer the last one, so it can be saved.
+      save(order, [...(waiting.length ? [[waiting, 'packed', true] as Step] : []), [[row], 'packed', !row.packed]])
+    },
+    confirmPacked(order) {
+      save(order, [[order.items.filter(can.held), 'packed', true]], order.customer + ' is packed and ready')
+      release(order.items)
+    },
+    confirmPickedUp: (order, paid) => save(order, [...(paid ? [[order.items, 'paid', 'Paid'] as Step] : []), [order.items.filter((r) => !r.picked), 'picked', true]],
+      order.customer + (paid ? ' paid and picked up' : ' picked up' + (order.paid === 'Unpaid' ? ', not paid' : ''))),
+    setPaid: (order, paid) => save(order, [[order.items, 'paid', paid]], order.customer + ' is marked ' + paid.toLowerCase()),
+    moveBack: (order) => save(order, [[order.items, order.gone ? 'picked' : 'packed', false]], order.customer + ' is moved back'),
+    edit: (order) => edit(order),
   }
 
-  const counts = useMemo(() => {
-    const all = orders ?? []
-    const waiting = all.filter((o) => !o.gone)
-    const todo = waiting.filter((o) => o.left.length)
-    return { all, waiting: waiting.length, todo: todo.length, ready: waiting.length - todo.length, gone: all.length - waiting.length, check: all.filter((o) => o.check).length, units: units(todo.flatMap((o) => o.left)) }
-  }, [orders])
+  const edit = (order: Order | null) => { toast.dismiss(UNDO); setDraft(startDraft(order)) }
+  const saved = (said: string, removed: Removed) => {
+    const undo = () => { putBack(removed).then(() => toast('Put back on the list', { id: UNDO }), (e) => toast.error(whyNotSaved(e).replace('tap Save', 'try'), { id: UNDO, duration: 15000 })) }
+    toast(said, { id: UNDO, duration: removed.length ? 15000 : 4000, action: removed.length ? { label: 'Undo', onClick: undo } : undefined })
+  }
 
-  // Whether an order belongs in the list as it is filtered now.
-  const fits = (o: Order) => filter === 'check' ? o.check : view === 'pack' ? !o.gone && (filter === 'todo') === !!o.left.length : (filter === 'done') === o.gone
-  // A search looks through every order, so nobody at the counter is missed because of a filter.
-  const shown = counts.all.filter((o) => q ? matches(o, q) : keep.has(o.k) || fits(o))
-  const leaving = q || view === 'totals' ? [] : shown.filter((o) => !fits(o))
-  const nextPlace = (o: Order): Place => view === 'pack' ? (o.left.length ? 'todo' : 'pickup') : o.gone ? 'done' : 'todo'
-  // An order counts in its new place once it has landed there.
-  const landed = (n: number, at: Place) => Math.max(0, n - leaving.filter((o) => nextPlace(o) === at).length - flying.filter((to) => to === at).length)
+  const all = orders ?? []
+  const at = (stage: Stage) => all.filter((o) => stageOf(o) === stage)
+  const checks = at('pack').filter((o) => o.check).length
+  // A search looks through every stage, so nobody at the counter is missed.
+  const shown = all.filter((o) => q ? matches(o, q) : keep.has(o.k) || (stageOf(o) === view && (!onlyChecks || !checks || o.check)))
+  const leaving = q || view === 'totals' ? [] : shown.filter((o) => stageOf(o) !== view)
+  // An order counts in its new stage once it has landed there.
+  const count = (stage: Stage) => Math.max(0, at(stage).length - leaving.filter((o) => stageOf(o) === stage).length - flying.filter((to) => to === stage).length)
 
   useEffect(() => {
     // An order that is unticked again stays, and starts over the next time it is finished.
@@ -164,9 +172,9 @@ export default function App() {
       if (!due.length) return
       const settle = glide(listRef.current)
       const flights = due.map((o, i) => {
-        const to = nextPlace(o)
+        const to = stageOf(o)
         const card = document.querySelector(`[data-flip="${CSS.escape(o.k)}"]`)
-        return { to, done: i < 4 ? fly(card, place(to), document.querySelector(`[data-screen=${to === 'todo' && view === 'pack' ? 'pack' : 'pickup'}] svg`), i * 80) : Promise.resolve() }
+        return { to, done: i < 4 ? fly(card, place(to), document.querySelector(`[data-screen=${to}] svg`), i * 80) : Promise.resolve() }
       })
       flushSync(() => { setKeep((k) => new Set([...k].filter((x) => !due.some((o) => o.k === x)))); setFlying((f) => [...f, ...flights.map((x) => x.to)]) })
       settle()
@@ -183,25 +191,24 @@ export default function App() {
   })
 
   const screens = [
-    { v: 'pack', name: 'Pack', count: counts.todo, icon: ListChecksIcon },
-    { v: 'pickup', name: 'Pickup', count: landed(counts.ready, 'pickup'), icon: ShoppingBagIcon },
-    { v: 'totals', name: 'Totals', count: counts.units, icon: SigmaIcon },
+    { v: 'pack', name: STAGES.pack, n: count('pack'), icon: ListChecksIcon },
+    { v: 'ready', name: STAGES.ready, n: count('ready'), icon: ShoppingBagIcon },
+    { v: 'gone', name: STAGES.gone, n: count('gone'), icon: CheckCheckIcon },
+    { v: 'totals', name: 'Totals', n: units(at('pack').flatMap((o) => o.left)), icon: SigmaIcon },
   ] as const
-  const filters: [Filter, string, number][] = view === 'pack'
-    ? [['todo', 'To pack', landed(counts.todo, 'todo')], ['done', 'Packed', landed(counts.ready, 'pickup')], ...(counts.check ? [['check', 'To check', counts.check] as [Filter, string, number]] : [])]
-    : [['todo', 'Waiting', landed(counts.waiting, 'todo')], ['done', 'Picked up', landed(counts.gone, 'done')]]
 
-  const totals = useMemo(() => (view === 'totals' ? totalUp(counts.all).filter((t) => t.k.includes(q)) : []), [view, counts, q])
-  const nothing = q ? 'Nothing matches that search'
-    : !counts.all.length ? 'No orders yet'
-    : view === 'pack' ? (filter === 'todo' ? 'Everything is packed' : 'Nothing packed and waiting')
-    : filter === 'todo' ? 'Every order has been picked up' : 'No orders picked up yet'
+  const totals = useMemo(() => (view === 'totals' && orders ? totalUp(orders).filter((t) => t.k.includes(q)) : []), [view, orders, q])
+  const [nothing, hint] = q ? ['Nothing matches that search', 'Try part of the name, the phone number or an item.']
+    : !all.length || view === 'totals' ? ['No orders yet', 'Orders in the Google Sheet show here.']
+    : view === 'pack' ? ['Everything is packed', 'Packed orders wait in Ready.']
+    : view === 'ready' ? ['Nothing is waiting for pickup', 'An order comes here once you confirm that it is packed.']
+    : ['Nothing has been picked up yet', 'An order comes here once you confirm that it is picked up.']
 
   const logo = <img src="./icon.png" alt="Bakers Delight" width="32" height="32" className="size-8 shrink-0 rounded-md" />
   const title = <h1 className="truncate font-medium">Christmas orders</h1>
   const menu = (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button id="account" data-no-renew variant="ghost" size="icon" aria-label="Account and sign out" className="ml-auto size-11" />}>
+      <DropdownMenuTrigger render={<Button id="account" data-no-renew variant="ghost" size="icon" aria-label="Account and sign out" className="size-11" />}>
         <CircleUserRoundIcon className="size-5" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto min-w-56">
@@ -226,7 +233,7 @@ export default function App() {
   if (!orders) {
     return (
       <div className="flex min-h-svh flex-col pb-[env(safe-area-inset-bottom)]">
-        <header className={cn(bar, 'min-h-14 pl-[max(1rem,env(safe-area-inset-left))]')}>{logo}{title}{menu}</header>
+        <header className={cn(bar, 'min-h-14 pl-[max(1rem,env(safe-area-inset-left))]')}>{logo}{title}<div className="ml-auto">{menu}</div></header>
         <main className={cn(body, 'pl-[max(1rem,env(safe-area-inset-left))]')}>
           {message && <Message text={message} />}
           {gate?.kind === 'first' ? <Intro problem={gate.problem} /> : gate ? <Gatekeeper gate={gate} /> : (
@@ -247,13 +254,13 @@ export default function App() {
           <SidebarContent>
             <SidebarGroup>
               <SidebarMenu>
-                {screens.map(({ v, name, count, icon: Icon }) => (
+                {screens.map(({ v, name, n, icon: Icon }) => (
                   <SidebarMenuItem key={v}>
                     <SidebarMenuButton data-screen={v} size="lg" isActive={view === v} aria-current={view === v ? 'page' : undefined} onClick={() => go(v)}
                       className="px-3.5 group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:px-3.5! data-active:[&_svg]:text-brand">
                       <Icon aria-hidden /><span>{name}</span>
                     </SidebarMenuButton>
-                    <SidebarMenuBadge className="right-2 top-3.5!">{count}</SidebarMenuBadge>
+                    <SidebarMenuBadge className="right-2 top-3.5!">{n}</SidebarMenuBadge>
                   </SidebarMenuItem>
                 ))}
               </SidebarMenu>
@@ -271,6 +278,7 @@ export default function App() {
               className="text-base [&::-webkit-search-cancel-button]:hidden" value={search} onChange={(e) => { setSearch(e.target.value); setOpen('') }} />
             {search && <InputGroupAddon align="inline-end"><InputGroupButton aria-label="Clear search" className="size-10" onClick={() => setSearch('')}><XIcon /></InputGroupButton></InputGroupAddon>}
           </InputGroup>
+          <Button id="add-order" variant="ghost" aria-label="Add order" className="ml-auto h-11 min-w-11" onClick={() => edit(null)}><PlusIcon className="size-5" /><span className="hidden lg:inline">Add order</span></Button>
           {menu}
         </header>
 
@@ -278,10 +286,8 @@ export default function App() {
           {message && <Message text={message} />}
           {gate && gate.kind !== 'first' && <Gatekeeper gate={gate} />}
           {gate?.kind === 'first' && <Intro problem={gate.problem} />}
-          {view !== 'totals' && !q && (
-            <ToggleGroup variant="outline" value={[filter]} onValueChange={([f]) => f && go(view, f as Filter)} aria-label="Which orders to show">
-              {filters.map(([f, name, n]) => <ToggleGroupItem key={f} value={f} data-filter={f} className="h-11">{name} <span className="text-muted-foreground tabular-nums">{n}</span></ToggleGroupItem>)}
-            </ToggleGroup>
+          {view === 'pack' && !q && checks > 0 && (
+            <Toggle id="checks" variant="outline" className="h-11 self-start" pressed={onlyChecks} onPressedChange={setOnlyChecks}><TriangleAlertIcon />{checks} to check</Toggle>
           )}
           {view === 'totals' ? (
             <div className={GRID}>{totals.map((t) => <TotalCard key={t.k} total={t} goTo={goTo} open={open === t.k} setOpen={(on) => setOpen(on ? t.k : '')} />)}</div>
@@ -289,10 +295,9 @@ export default function App() {
             <div ref={listRef} className={GRID}>
               {groupByTime(shown).map(([time, list]) => (
                 <section key={time} className={cn('grid gap-2', list.length > 1 && '@lg:col-span-2', list.length > 2 && '@5xl:col-span-3')}>
-                  <TimeHeading time={time} orders={list} view={view} />
+                  <TimeHeading time={time} orders={list} packing={view === 'pack' && !q} />
                   <div className={cn('grid items-start gap-4', list.length > 1 && '@lg:grid-cols-2', list.length > 2 && '@5xl:grid-cols-3')}>
-                    {list.map((o) => view === 'pack' ? <PackCard key={o.k} order={o} leaving={leaving.includes(o)} act={act} held={isHeld} confirm={confirm} />
-                      : <PickupCard key={o.k} order={o} leaving={leaving.includes(o)} act={act} />)}
+                    {list.map((o) => <OrderCard key={o.k} order={o} leaving={leaving.includes(o)} can={can} showStage={!!q} />)}
                   </div>
                 </section>
               ))}
@@ -303,7 +308,7 @@ export default function App() {
               <EmptyHeader>
                 <EmptyMedia variant="icon">{q ? <SearchXIcon /> : <ListChecksIcon />}</EmptyMedia>
                 <EmptyTitle>{nothing}</EmptyTitle>
-                {q && <EmptyDescription>Try part of the name, the phone number or an item.</EmptyDescription>}
+                <EmptyDescription>{hint}</EmptyDescription>
               </EmptyHeader>
             </Empty>
           )}
@@ -312,16 +317,17 @@ export default function App() {
       </SidebarInset>
 
       {mobile && (
-        <nav aria-label="Screens" className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-3 gap-1 border-t bg-background p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
-          {screens.map(({ v, name, count, icon: Icon }) => (
+        <nav aria-label="Screens" className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-4 gap-1 border-t bg-background p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+          {screens.map(({ v, name, n, icon: Icon }) => (
             <Button key={v} data-screen={v} variant="ghost" aria-current={view === v ? 'page' : undefined} onClick={() => go(v)}
               className="relative h-14 flex-col gap-1 text-muted-foreground aria-[current]:text-foreground aria-[current]:[&_svg]:text-brand">
               <Icon className="size-5" aria-hidden />{name}
-              {count > 0 && <Badge variant="secondary" className="absolute top-0.5 left-1/2 ml-2.5 min-w-5 px-1 tabular-nums">{count}</Badge>}
+              {n > 0 && <Badge variant="secondary" className="absolute top-0.5 left-1/2 ml-2.5 min-w-5 px-1 tabular-nums">{n}</Badge>}
             </Button>
           ))}
         </nav>
       )}
+      {draft && <OrderForm draft={draft} setDraft={setDraft} orders={all} hasPaid={!all.length || all.some((o) => o.paid !== null)} onSaved={saved} />}
       <Toaster position={mobile ? 'bottom-center' : 'bottom-right'} mobileOffset={mobile ? { bottom: 'calc(4.75rem + env(safe-area-inset-bottom))' } : undefined}
         toastOptions={{ classNames: { actionButton: 'h-9! px-3!' } }} />
     </SidebarProvider>
