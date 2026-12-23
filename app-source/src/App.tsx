@@ -219,7 +219,7 @@ export default function App() {
               </EmptyHeader>
             </Empty>
           )}
-          <p className="mt-auto text-center text-xs text-muted-foreground">Up to date at {upToDate}. Checks for changes every 10 seconds.</p>
+          <p className="mt-auto text-center text-xs text-muted-foreground">Up to date at {upToDate}</p>
         </div>
       </SidebarInset>
 

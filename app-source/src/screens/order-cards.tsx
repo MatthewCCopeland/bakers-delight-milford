@@ -6,7 +6,6 @@ import { Card, CardAction, CardContent, CardFooter, CardHeader, CardTitle } from
 import { Checkbox } from '@/components/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Item, ItemContent, ItemMedia } from '@/components/ui/item'
-import { Progress } from '@/components/ui/progress'
 import type { Field, Row, Value } from '@/lib/google'
 import { plural, units, type Order, type Total } from '@/lib/orders'
 import { cn } from '@/lib/utils'
@@ -17,7 +16,8 @@ export type Act = (order: Order, rows: Row[], field: Field, value: Value, said?:
 const Done = ({ children }: { children: string }) => <Badge variant="secondary"><CheckIcon />{children}</Badge>
 const Todo = ({ children }: { children: string }) => <Badge variant="outline">{children}</Badge>
 
-function ItemRow({ row, order, act, label }: { row: Row; order: Order; act: Act; label?: string }) {
+/** `handover`: at the counter packed items get read out, so they are not struck through. */
+function ItemRow({ row, order, act, label, handover }: { row: Row; order: Order; act: Act; label?: string; handover?: boolean }) {
   const done = row.packed || row.picked
   const onTick = () => {
     if (row.picked) { toast('That item has been picked up. Open the order in Pickup to change it.'); return }
@@ -29,7 +29,7 @@ function ItemRow({ row, order, act, label }: { row: Row; order: Order; act: Act;
       <Checkbox checked={done} onCheckedChange={onTick} aria-label={`Packed: ${row.qty} ${row.item}, ${order.customer}`} className="size-6 border-muted-foreground [&_svg]:size-4" />
       <ItemMedia className="min-w-6 text-lg font-semibold tabular-nums">{row.qty}</ItemMedia>
       <ItemContent className="min-w-0 leading-snug wrap-anywhere">
-        <span className={cn(done && 'text-muted-foreground line-through')}>{label ?? row.item}</span>
+        <span className={cn(done && !handover && 'text-muted-foreground line-through')}>{label ?? row.item}</span>
         {row.notes && <strong className="font-medium">{row.notes}</strong>}
         {row.check && <Badge variant="destructive" className="h-auto justify-start text-left whitespace-normal"><TriangleAlertIcon aria-hidden />Check: {row.check}</Badge>}
       </ItemContent>
@@ -90,7 +90,7 @@ export function PickupCard({ order, act, open, setOpen }: { order: Order; act: A
           {order.gone ? <Done>Picked up</Done> : left ? <Todo>{left + ' not packed'}</Todo> : <Done>Ready</Done>}
         </FoldTrigger>
         <CollapsibleContent>
-          {order.items.map((r) => <ItemRow key={r.row} row={r} order={order} act={act} />)}
+          {order.items.map((r) => <ItemRow key={r.row} row={r} order={order} act={act} handover />)}
           <CardFooter className="grid gap-2">
             {order.gone
               ? <Button variant="outline" className="h-11" onClick={() => act(order, order.items, 'picked', false, order.customer + ' is back in Waiting')}>Not picked up yet</Button>
@@ -116,7 +116,6 @@ export function TotalCard({ total, act, open, setOpen }: { total: Total; act: Ac
         <FoldTrigger title={total.name} note={`${total.packed} of ${total.all} packed`}>
           {left ? <Todo>{left + ' left'}</Todo> : <Done>All packed</Done>}
         </FoldTrigger>
-        <Progress value={total.all ? (total.packed / total.all) * 100 : 0} aria-label={`${total.name} packed`} className="px-4 pb-3" />
         <CollapsibleContent>
           {total.lines.map(({ row, order }, i) => (
             <ItemRow key={row.row} row={row} order={order} act={act}
