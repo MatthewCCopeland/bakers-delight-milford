@@ -16,6 +16,14 @@ export type Act = (order: Order, rows: Row[], field: Field, value: Value, said?:
 const Done = ({ children }: { children: string }) => <Badge variant="secondary"><CheckIcon />{children}</Badge>
 const Todo = ({ children }: { children: string }) => <Badge variant="outline">{children}</Badge>
 
+/** Fills once around while a finished order waits, so there is time to untick a mistake. Then the order moves on. */
+const Ring = () => (
+  <svg viewBox="0 0 20 20" className="size-5 shrink-0 -rotate-90 fill-none stroke-[3]" role="img" aria-label="Moving on in a moment" data-slot="ring">
+    <circle cx="10" cy="10" r="8" className="stroke-border" />
+    <circle cx="10" cy="10" r="8" pathLength="100" strokeDasharray="100" className="animate-[ring_2s_linear_both] stroke-foreground" />
+  </svg>
+)
+
 /** `handover`: at the counter packed items get read out, so they are not struck through. */
 function ItemRow({ row, order, act, label, handover }: { row: Row; order: Order; act: Act; label?: string; handover?: boolean }) {
   const done = row.packed || row.picked
@@ -41,12 +49,13 @@ const Call = ({ phone }: { phone: string }) => phone
   ? <a className={cn(buttonVariants({ variant: 'outline' }), 'h-11')} href={'tel:' + phone.replace(/[^\d+]/g, '')}><PhoneIcon />Call {phone}</a>
   : null
 
-export function PackCard({ order, act }: { order: Order; act: Act }) {
+export function PackCard({ order, leaving, act }: { order: Order; leaving: boolean; act: Act }) {
   return (
     <Card data-order={order.customer} data-flip={order.k} className="gap-0 py-0">
       <CardHeader className="min-h-14 items-center content-center">
         <CardTitle className="wrap-anywhere"><h3>{order.customer}</h3></CardTitle>
-        <CardAction className="row-span-1 self-center">
+        <CardAction className="row-span-1 flex items-center gap-2 self-center">
+          {leaving && <Ring />}
           {order.gone ? <Done>Picked up</Done> : !order.left.length && <Done>Packed</Done>}
         </CardAction>
       </CardHeader>
@@ -78,7 +87,7 @@ function FoldTrigger({ title, note, when, extra, children }: { title: string; no
   )
 }
 
-export function PickupCard({ order, act, open, setOpen }: { order: Order; act: Act; open: boolean; setOpen: (open: boolean) => void }) {
+export function PickupCard({ order, leaving, act, open, setOpen }: { order: Order; leaving: boolean; act: Act; open: boolean; setOpen: (open: boolean) => void }) {
   const left = order.left.length
   const part = order.items.some((x) => x.picked)
   return (
@@ -86,6 +95,7 @@ export function PickupCard({ order, act, open, setOpen }: { order: Order; act: A
       <Collapsible open={open} onOpenChange={setOpen}>
         <FoldTrigger title={order.customer} note={plural(units(order.items), 'item') + (order.phone && ', ' + order.phone)}
           when={order.gone && order.pickedAt ? 'Picked up at ' + order.pickedAt : ''} extra={order.paid !== null && <Payment paid={order.paid} />}>
+          {leaving && <Ring />}
           {order.gone ? <Done>Picked up</Done> : left ? <Todo>{left + ' not packed'}</Todo> : <Done>Ready</Done>}
         </FoldTrigger>
         <CollapsibleContent>

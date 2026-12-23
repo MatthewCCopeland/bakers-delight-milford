@@ -118,6 +118,9 @@
   }
 }
 
+/* The ring that fills while a finished order waits to move on. The time matches HOLD in App.tsx. */
+@keyframes ring { from { stroke-dashoffset: 100 } }
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

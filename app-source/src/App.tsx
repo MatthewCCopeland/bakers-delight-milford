@@ -24,6 +24,7 @@ type Filter = 'todo' | 'done' | 'check'
 type Place = 'pickup' | 'todo' | 'done' // the Pickup screen, or one of the filters
 const place = (to: Place) => document.querySelector(to === 'pickup' ? '[data-screen=pickup]' : `[data-filter=${to}]`)
 const UNDO = 'undo'
+const HOLD = 2000 // how long a finished order waits before it moves on, the same as the ring in index.css
 const GRID = 'grid items-start gap-4 @lg:grid-cols-2 @5xl:grid-cols-3'
 
 // Kept for this tab only, so renewing the sign-in brings people back to the screen they were on.
@@ -62,12 +63,13 @@ export default function App() {
   const [filter, setFilter] = useState<Filter>('todo')
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState('')
-  // Orders finished on this screen stay a moment after the last tap, so nothing jumps under a finger. Then they fly to their next place.
+  // Orders finished on this screen wait while a ring fills, so a mistake can be unticked. Then they fly to their next place.
   const [keep, setKeep] = useState<ReadonlySet<string>>(new Set())
   const [flying, setFlying] = useState<Place[]>([])
   const listRef = useRef<HTMLDivElement>(null)
   const touched = useRef(0)
   const pressed = useRef(false)
+  const since = useRef(new Map<string, number>())
   const q = useDeferredValue(search.trim().toLowerCase())
 
   useEffect(() => {
@@ -121,25 +123,31 @@ export default function App() {
   const landed = (n: number, at: Place) => Math.max(0, n - leaving.filter((o) => nextPlace(o) === at).length - flying.filter((to) => to === at).length)
 
   useEffect(() => {
-    if (!keep.size) return
+    // An order that is unticked again stays, and starts over the next time it is finished.
+    for (const k of since.current.keys()) if (!leaving.some((o) => o.k === k)) since.current.delete(k)
+    for (const o of leaving) if (!since.current.has(o.k)) since.current.set(o.k, Date.now())
+    if (!leaving.length) return
     const release = () => {
+      const due = leaving.filter((o) => Date.now() - since.current.get(o.k)! >= HOLD)
+      if (!due.length) return
       const settle = glide(listRef.current)
-      const flights = leaving.map((o, i) => {
+      const flights = due.map((o, i) => {
         const to = nextPlace(o)
         const card = document.querySelector(`[data-flip="${CSS.escape(o.k)}"]`)
         return { to, done: i < 4 ? fly(card, place(to), document.querySelector(`[data-screen=${to === 'todo' && view === 'pack' ? 'pack' : 'pickup'}] svg`), i * 80) : Promise.resolve() }
       })
-      flushSync(() => { setKeep(new Set()); setFlying((f) => [...f, ...flights.map((x) => x.to)]) })
+      flushSync(() => { setKeep((k) => new Set([...k].filter((x) => !due.some((o) => o.k === x)))); setFlying((f) => [...f, ...flights.map((x) => x.to)]) })
       settle()
       // A tap that lands while the list closes up would hit the wrong order.
       const list = listRef.current
-      if (flights.length && list) { list.style.pointerEvents = 'none'; setTimeout(() => { list.style.pointerEvents = '' }, 300) }
+      if (list) { list.style.pointerEvents = 'none'; setTimeout(() => { list.style.pointerEvents = '' }, 300) }
       flights.forEach(({ to, done }) => void done.then(() => {
         setFlying((f) => f.filter((_, n) => n !== f.indexOf(to)))
         highlight(place(to))
       }))
     }
-    const timer = setInterval(() => { if (!pressed.current && Date.now() - touched.current > 1200) release() }, 200)
+    // Never move the list under a finger that is still busy.
+    const timer = setInterval(() => { if (!pressed.current && Date.now() - touched.current > 500) release() }, 100)
     return () => clearInterval(timer)
   })
 
@@ -251,8 +259,8 @@ export default function App() {
                 <section key={time} className={cn('grid gap-2', list.length > 1 && '@lg:col-span-2', list.length > 2 && '@5xl:col-span-3')}>
                   <TimeHeading time={time} orders={list} view={view} />
                   <div className={cn('grid items-start gap-4', list.length > 1 && '@lg:grid-cols-2', list.length > 2 && '@5xl:grid-cols-3')}>
-                    {list.map((o) => view === 'pack' ? <PackCard key={o.k} order={o} act={act} />
-                      : <PickupCard key={o.k} order={o} act={act} open={open === o.k} setOpen={(on) => setOpen(on ? o.k : '')} />)}
+                    {list.map((o) => view === 'pack' ? <PackCard key={o.k} order={o} leaving={leaving.includes(o)} act={act} />
+                      : <PickupCard key={o.k} order={o} leaving={leaving.includes(o)} act={act} open={open === o.k} setOpen={(on) => setOpen(on ? o.k : '')} />)}
                   </div>
                 </section>
               ))}
