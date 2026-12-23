@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon, PencilIcon, PhoneIcon, TriangleAlertIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, PhoneIcon, TriangleAlertIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -9,6 +9,7 @@ import { Item, ItemContent, ItemMedia } from '@/components/ui/item'
 import type { Field, Row, Value } from '@/lib/google'
 import { plural, type Order, type Total } from '@/lib/orders'
 import { cn } from '@/lib/utils'
+import { Customer, Product } from '@/screens/marks'
 
 /** Ticks rows of one order. `said` is what the Undo message shows. */
 export type Act = (order: Order, rows: Row[], field: Field, value: Value, said?: string) => void
@@ -38,6 +39,7 @@ function ItemRow({ row, order, act, label, handover }: { row: Row; order: Order;
     <Item render={<label />} data-slot="order-item" className="min-h-12 cursor-pointer flex-nowrap rounded-none border-0 border-t border-border px-4 text-base select-none">
       <Checkbox checked={done} onCheckedChange={onTick} aria-label={`Packed: ${row.qty} ${row.item}, ${order.customer}`} className="size-6 border-muted-foreground [&_svg]:size-4" />
       <ItemMedia className="min-w-6 text-lg font-semibold tabular-nums">{row.qty}</ItemMedia>
+      {label ? <Customer name={order.customer} size="sm" /> : <Product item={row.item} className={cn(done && !handover && 'opacity-50')} />}
       <ItemContent className="min-w-0 leading-snug wrap-anywhere">
         <span className={cn(done && !handover && 'text-muted-foreground line-through')}>{label ?? row.item}</span>
         {row.notes && <strong className="font-medium">{row.notes}</strong>}
@@ -51,14 +53,14 @@ const Call = ({ phone }: { phone: string }) => phone
   ? <a className={cn(buttonVariants({ variant: 'outline' }), 'h-11')} href={'tel:' + phone.replace(/[^\d+]/g, '')}><PhoneIcon />Call {phone}</a>
   : null
 
-export function PackCard({ order, leaving, act, edit }: { order: Order; leaving: boolean; act: Act; edit: () => void }) {
+export function PackCard({ order, leaving, act }: { order: Order; leaving: boolean; act: Act }) {
   return (
     <Card data-order={order.customer} data-flip={order.k} className="gap-0 py-0">
       <CardHeader className="min-h-14 items-center content-center">
-        <CardTitle className="wrap-anywhere"><h3>{order.customer}</h3></CardTitle>
-        <CardAction className="row-span-1 -mr-3 flex items-center gap-2 self-center">
+        <CardTitle className="flex min-w-0 items-center gap-2.5 wrap-anywhere"><Customer name={order.customer} /><h3 className="min-w-0">{order.customer}</h3></CardTitle>
+        <CardAction className="row-span-1 flex items-center gap-2 self-center">
           {order.gone ? <Done>Picked up</Done> : !order.left.length && <Done>Packed</Done>}
-          {leaving ? <span className="grid size-11 place-items-center"><Ring /></span> : <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={'Edit ' + order.customer} onClick={edit}><PencilIcon /></Button>}
+          {leaving && <Ring />}
         </CardAction>
       </CardHeader>
       <CardContent className="px-0">{order.items.map((r) => <ItemRow key={r.row} row={r} order={order} act={act} />)}</CardContent>
@@ -68,9 +70,10 @@ export function PackCard({ order, leaving, act, edit }: { order: Order; leaving:
 }
 
 /** The part of a folding card that is always on screen. */
-function FoldTrigger({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
+function FoldTrigger({ title, note, mark, children }: { title: string; note: string; mark: React.ReactNode; children: React.ReactNode }) {
   return (
     <CollapsibleTrigger render={<Button variant="ghost" className="group/trigger h-auto min-h-14 w-full gap-2 rounded-none px-4 py-2 text-left whitespace-normal" />}>
+      {mark}
       <span className="min-w-0 flex-1">
         <span className="block text-base leading-snug wrap-anywhere">{title}</span>
         <span className="block font-normal text-muted-foreground">{note}</span>
@@ -95,26 +98,32 @@ function Payment({ order, act }: { order: Order; act: Act }) {
 }
 
 /** Everything needed to hand an order over, with nothing to open. A packed and paid order looks quiet. */
-export function PickupCard({ order, leaving, act, edit }: { order: Order; leaving: boolean; act: Act; edit: () => void }) {
+export function PickupCard({ order, leaving, act }: { order: Order; leaving: boolean; act: Act }) {
   const left = order.left.length
   const part = order.items.some((x) => x.picked)
   return (
     <Card data-order={order.customer} data-flip={order.k} className="gap-0 py-0">
-      <CardHeader className="gap-0 py-1.5">
-        <CardTitle className="flex min-h-11 items-center wrap-anywhere"><h3>{order.customer}</h3></CardTitle>
-        <CardAction className="row-span-1 -mr-3 flex min-h-11 items-center gap-2">
-          {!order.gone && left > 0 && <Badge variant="destructive">{left} not packed</Badge>}
-          {leaving ? <span className="grid size-11 place-items-center"><Ring /></span> : <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={'Edit ' + order.customer} onClick={edit}><PencilIcon /></Button>}
-        </CardAction>
-        {order.phone && <a className="col-span-full -mt-3.5 -mb-2 flex h-11 w-fit items-center gap-1.5 text-muted-foreground" aria-label={'Call ' + order.phone} href={'tel:' + order.phone.replace(/[^\d+]/g, '')}><PhoneIcon className="size-3.5" aria-hidden />{order.phone}</a>}
+      <CardHeader className="flex min-h-16 items-center gap-3 py-2">
+        <Customer name={order.customer} size="lg" />
+        <div className="min-w-0 flex-1">
+          <CardTitle className="wrap-anywhere"><h3>{order.customer}</h3></CardTitle>
+          <div className="flex flex-wrap items-center gap-x-3">
+            {order.phone && <a className="-mt-3 -mb-2.5 flex h-11 w-fit items-center gap-1.5 whitespace-nowrap text-muted-foreground" aria-label={'Call ' + order.phone} href={'tel:' + order.phone.replace(/[^\d+]/g, '')}><PhoneIcon className="size-3.5" aria-hidden />{order.phone}</a>}
+            {!order.gone && left > 0 && <Badge variant="destructive">{left} not packed</Badge>}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {leaving && <Ring />}
+        </div>
       </CardHeader>
       {/* Tick boxes only while something still has to be packed. */}
       <CardContent className={left && !order.gone ? 'px-0' : 'border-t py-2.5'}>
         {left && !order.gone ? order.items.map((r) => <ItemRow key={r.row} row={r} order={order} act={act} handover />) : (
           <ul className="grid gap-1.5 text-base leading-snug">
             {order.items.map((r) => (
-              <li key={r.row} className="flex gap-2.5">
-                <span className="min-w-6 text-right font-semibold tabular-nums">{r.qty}</span>
+              <li key={r.row} className="flex min-h-7 items-center gap-2.5">
+                <span className="min-w-6 text-right text-lg font-semibold tabular-nums">{r.qty}</span>
+                <Product item={r.item} />
                 <span className="min-w-0 wrap-anywhere">{r.item}{r.notes && <strong className="block font-medium">{r.notes}</strong>}{r.check && <Check text={r.check} />}</span>
               </li>
             ))}
@@ -140,7 +149,7 @@ export function TotalCard({ total, act, open, setOpen }: { total: Total; act: Ac
   return (
     <Card data-total={total.name} className="gap-0 py-0">
       <Collapsible open={open} onOpenChange={setOpen}>
-        <FoldTrigger title={total.name} note={`${total.packed} of ${total.all} packed`}>
+        <FoldTrigger title={total.name} note={`${total.packed} of ${total.all} packed`} mark={<Product item={total.name} />}>
           {left ? <Todo>{left + ' left'}</Todo> : <Done>All packed</Done>}
         </FoldTrigger>
         <CollapsibleContent>

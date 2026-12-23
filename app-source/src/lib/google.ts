@@ -53,8 +53,7 @@ declare global {
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file' // only files the person picks, not all their sheets
 const FIRST_ROW = 5 // columns: time, customer, phone, item, qty, packed, picked up, notes, needs checking, paid, picked up at. Headings are in the row above.
-const HEADINGS = ['pickup time', 'customer', 'phone', 'item', 'qty', 'packed', 'picked up', 'notes', 'needs checking', 'paid', 'picked up at']
-const COLUMN = { time: 'A', customer: 'B', phone: 'C', item: 'D', qty: 'E', packed: 'F', picked: 'G', notes: 'H', check: 'I', paid: 'J', pickedAt: 'K' }
+const COLUMN: Record<Field, string> = { packed: 'F', picked: 'G', paid: 'J' }
 const PICKED_AT = 'K'
 const SHEET_ID = /^[\w-]{25,}$/
 
@@ -228,27 +227,19 @@ async function api(path: string, body?: unknown) {
     throw new Error('HTTP ' + res.status)
   } finally { clearTimeout(timer) }
 }
-/** Everything in a row that says which row it is. Ticks, payment and check notes can change without making it another row. */
-export const keyOf = (r: Pick<Row, 'time' | 'customer' | 'phone' | 'item' | 'qty' | 'notes'>) => JSON.stringify([r.time, r.customer, r.phone, r.item, r.qty, r.notes])
-const read = async () => (await readAll()).rows
-async function readAll() {
+const rowKey = (c: string[]) => JSON.stringify([0, 1, 2, 3, 4, 7].map((i) => c[i].trim()))
+async function read(): Promise<Row[]> {
   const data = await api('/Orders!A' + (FIRST_ROW - 1) + ':' + PICKED_AT)
   const [headings = [], ...lines] = (data.values ?? []) as unknown[][]
-  const found = HEADINGS.map((name, n) => String(headings[n] ?? '').trim().toLowerCase() === name)
-  const [hasPaid, hasPickedAt] = found.slice(9)
-  const all = lines.map((v, i): Row => {
+  const has = (n: number, name: string) => String(headings[n] ?? '').trim().toLowerCase() === name
+  const hasPaid = has(9, 'paid'), hasPickedAt = has(10, 'picked up at')
+  return lines.map((v, i) => {
     const c = Array.from({ length: 11 }, (_, n) => String(v[n] ?? ''))
-    const r = {
-      row: FIRST_ROW + i, key: '', time: c[0].trim(), customer: c[1].trim(), phone: c[2].trim(), item: c[3].trim(), qty: c[4].trim(),
+    return {
+      row: FIRST_ROW + i, key: rowKey(c), time: c[0].trim(), customer: c[1].trim(), phone: c[2].trim(), item: c[3].trim(), qty: c[4].trim(),
       packed: c[5] === 'TRUE', picked: c[6] === 'TRUE', notes: c[7].trim(), check: c[8].trim(), paid: hasPaid ? c[9].trim() : null, pickedAt: hasPickedAt ? c[10].trim() : null,
     }
-    return { ...r, key: keyOf(r) }
-  })
-  const rows = all.filter((r) => r.customer || r.item)
-  // Rows with nothing in them: first the ones under the orders, then gaps in between.
-  const last = rows.at(-1)?.row ?? 0
-  const empty = all.filter((r) => ![r.time, r.customer, r.phone, r.item, r.qty, r.notes, r.check, r.paid, r.pickedAt].some(Boolean)).map((r) => r.row)
-  return { rows, empty: [...empty.filter((n) => n > last), ...empty.filter((n) => n < last)], asExpected: found.slice(0, 9).every(Boolean), hasPaid, hasPickedAt }
+  }).filter((r) => r.customer || r.item)
 }
 async function write(changes: Change[]) {
   const rows = await read()
@@ -270,50 +261,6 @@ async function write(changes: Change[]) {
   const fresh = await read()
   if (!cells.every((c) => fresh.some((r) => r.row === c.row && r.key === c.key))) throw new Error('LIST_CHANGED')
   return fresh
-}
-
-/** What the sheet stores: numbers for times and amounts, so they still sort and add up there. */
-export type Cells = { time: string | number; customer: string; phone: string; item: string; qty: string | number; packed: boolean; picked: boolean; notes: string; check: string; paid: string; pickedAt: string }
-/** `was` and `key` are the row's key before and after. Without `key` the row is emptied. */
-export type RowChange = { row: number; was: string; key?: string; cells: Partial<Cells> }
-export type NewRow = { cells: Cells; key: string; row?: number } // row: where it goes if that one is still empty
-export type Plan = { change: RowChange[]; add: NewRow[] }
-
-const NOTHING: Cells = { time: '', customer: '', phone: '', item: '', qty: '', packed: false, picked: false, notes: '', check: '', paid: '', pickedAt: '' }
-/**
- * Corrects, empties and adds rows. `plan` gets the sheet as it is now and throws if the order is not what the person was looking at.
- * Rows are never inserted or deleted, because that would move the ones another phone is about to tick.
- */
-export async function saveEdit(plan: (rows: Row[]) => Plan) {
-  let sheet = await readAll()
-  if (!sheet.asExpected) throw new Error('LAYOUT')
-  const { change, add } = plan(sheet.rows)
-  if (!change.length && !add.length) return sheet.rows
-  const put = (row: number, cells: Partial<Cells>) => (Object.keys(cells) as (keyof Cells)[])
-    .filter((name) => name === 'paid' ? sheet.hasPaid : name === 'pickedAt' ? sheet.hasPickedAt : true)
-    .map((name) => ({ range: 'Orders!' + COLUMN[name] + row, values: [[cells[name]!]] }))
-  const send = async (data: ReturnType<typeof put>) => { await api(':batchUpdate', { valueInputOption: 'RAW', data }) }
-  const settle = (rows: NewRow[]) => {
-    const free = sheet.empty.filter((n) => !rows.some((r) => r.row === n))
-    return rows.map((r) => {
-      const row = r.row && sheet.empty.includes(r.row) ? r.row : free.shift()
-      if (!row) throw new Error('FULL')
-      return { ...r, row }
-    })
-  }
-  let added = settle(add)
-  await send([...change.flatMap((c) => put(c.row, c.key ? c.cells : NOTHING)), ...added.flatMap((a) => put(a.row, a.cells))])
-  for (let tries = 0; ; tries++) {
-    // Another phone may have saved at the same moment, from the same picture of the sheet. Give it time to land, then look.
-    await new Promise((go) => setTimeout(go, 1500))
-    sheet = await readAll()
-    if (!tries && !change.every((c) => c.key ? sheet.rows.some((r) => r.row === c.row && r.key === c.key) : !sheet.rows.some((r) => r.row === c.row && r.key === c.was))) throw new Error('LIST_CHANGED')
-    const lost = added.filter((a) => !sheet.rows.some((r) => r.key === a.key))
-    if (!lost.length) return sheet.rows
-    if (tries === 3 || !sheet.asExpected) throw new Error('LIST_CHANGED')
-    added = settle(lost.map((a) => ({ ...a, row: undefined })))
-    await send(added.flatMap((a) => put(a.row, a.cells)))
-  }
 }
 export async function getOrders() {
   if (offered) { update({ gate: { kind: 'other-sheet' } }); throw new Error('SIGN_IN') }
