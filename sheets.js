@@ -22,7 +22,11 @@ function goToGoogle(options) { // leaves this page, and comes back with the answ
   store(sessionStorage, 'state', state);
   location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: window.GOOGLE_CLIENT_ID, redirect_uri: HOME, response_type: 'token', scope: SCOPE, state, ...options }));
 }
-const chooseSheet = other => goToGoogle({ prompt: other ? 'consent select_account' : 'consent', trigger_onepick: 'true', file_ids: sheetId });
+const chooseSheet = other => {
+  // If Google shows an error after the choice, the choice may still have counted, so the next try skips the choosing.
+  store(localStorage, 'tried', sheetId);
+  goToGoogle({ prompt: other ? 'consent select_account' : 'consent', trigger_onepick: 'true', file_ids: sheetId });
+};
 let answer = null;
 if (/(^|&)state=/.test(fromLink)) {
   const r = new URLSearchParams(fromLink);
@@ -38,7 +42,7 @@ readToken();
 let fresh = false;
 if (answer && answer.get('access_token')) {
   token = { value: answer.get('access_token'), until: Date.now() + (answer.get('expires_in') - 60) * 1000 };
-  store(localStorage, 'token', JSON.stringify(token)); store(localStorage, 'chosen', sheetId); fresh = true;
+  store(localStorage, 'token', JSON.stringify(token)); store(localStorage, 'chosen', sheetId); store(localStorage, 'tried', null); fresh = true;
 }
 addEventListener('storage', e => { if (e.key === 'token' && e.newValue) readToken(); }); // signed in again in another tab
 const valid = () => token && token.until > Date.now();
@@ -54,7 +58,7 @@ const out = document.createElement('button');
 out.id = 'out'; out.textContent = 'Sign out on this device'; out.hidden = true;
 document.getElementById('foot').after(out);
 out.insertAdjacentHTML('afterend', '<p style="margin:0;text-align:center"><a class="call" style="display:inline-flex;border:0;color:var(--dim);font-size:15px" href="about.html">About and privacy</a></p>');
-out.addEventListener('click', () => { store(localStorage, 'token', null); store(localStorage, 'email', null); store(localStorage, 'chosen', null); location.reload(); });
+out.addEventListener('click', () => { store(localStorage, 'token', null); store(localStorage, 'email', null); store(localStorage, 'chosen', null); store(localStorage, 'tried', null); location.reload(); });
 const showOut = () => { const email = store(localStorage, 'email'); out.textContent = 'Sign out on this device' + (email ? ' (' + email + ')' : ''); out.hidden = false; };
 
 let pick = false; // ask Google to show the account list
@@ -66,7 +70,7 @@ function ask(text, choose, noButton, label) {
   gate.hidden = false;
 }
 function signIn(auto) {
-  if (ONE && (!chosen() || pick)) { chooseSheet(pick); return; }
+  if (ONE && (pick || !chosen() && store(localStorage, 'tried') !== sheetId)) { chooseSheet(pick); return; }
   // This must open Google's window straight from a tap, or phones block it.
   if (!window.google || !google.accounts) { if (!auto) ask('Google sign-in is still loading. Try again in a moment.'); return; }
   const problem = text => { asking = false; autoFailed = true; if (!valid()) ask(text); };
@@ -78,6 +82,7 @@ function signIn(auto) {
       token = { value: r.access_token, until: Date.now() + (r.expires_in - 60) * 1000 };
       store(localStorage, 'token', JSON.stringify(token));
       gate.hidden = true; showOut(); remember(token.value);
+      if (ONE) store(localStorage, 'chosen', sheetId);
       waiting.splice(0).forEach(go => go());
       document.dispatchEvent(new Event('visibilitychange')); // load the list now
     },
@@ -117,7 +122,7 @@ async function api(path, body) {
     if (res.status === 401) { expire(); throw new Error('SIGN_IN'); }
     if (/SERVICE_DISABLED/.test(text)) { ask('Setup isn’t finished: the Google Sheets API is not switched on.', false, true); throw new Error('SETUP'); }
     if (res.status === 403 && !/rate|quota/i.test(text) || res.status === 404) {
-      if (ONE) { store(localStorage, 'chosen', null); ask('Choose the order list once, so this page can open it. If Google doesn’t list it, ask for the sheet to be shared with this Google account.', true, false, 'Choose the order list'); throw new Error('NO permission'); }
+      if (ONE) { store(localStorage, 'chosen', null); store(localStorage, 'tried', null); ask('Choose the order list once, so this page can open it. If Google doesn’t list it, ask for the sheet to be shared with this Google account.', true, false, 'Choose the order list'); throw new Error('NO permission'); }
       ask('Signed in, but this account can’t open the order list.', true); throw new Error('NO permission');
     }
     throw new Error('HTTP ' + res.status);
