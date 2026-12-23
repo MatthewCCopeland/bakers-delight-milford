@@ -1,4 +1,4 @@
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, PhoneIcon, TriangleAlertIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, PencilIcon, PhoneIcon, TriangleAlertIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -60,14 +60,14 @@ const Call = ({ phone }: { phone: string }) => phone
   ? <a className={cn(buttonVariants({ variant: 'outline' }), 'h-11')} href={'tel:' + phone.replace(/[^\d+]/g, '')}><PhoneIcon />Call {phone}</a>
   : null
 
-export function PackCard({ order, leaving, act, held, confirm }: { order: Order; leaving: boolean; act: Act } & Confirming) {
+export function PackCard({ order, leaving, act, held, confirm, edit }: { order: Order; leaving: boolean; act: Act; edit: () => void } & Confirming) {
   return (
     <Card data-order={order.customer} data-flip={order.k} className="gap-0 py-0">
       <CardHeader className="min-h-14 items-center content-center">
         <CardTitle className="flex min-w-0 items-center gap-2.5 wrap-anywhere"><Customer name={order.customer} /><h3 className="min-w-0">{order.customer}</h3></CardTitle>
-        <CardAction className="row-span-1 flex items-center gap-2 self-center">
+        <CardAction className="row-span-1 -mr-3 flex items-center gap-2 self-center">
           {order.gone ? <Done>Picked up</Done> : !order.left.length && <Done>Packed</Done>}
-          {leaving && <Ring />}
+          {leaving ? <span className="grid size-11 place-items-center"><Ring /></span> : <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={'Edit ' + order.customer} onClick={edit}><PencilIcon /></Button>}
         </CardAction>
       </CardHeader>
       <CardContent className="px-0">{order.items.map((r) => <ItemRow key={r.row} row={r} order={order} act={act} held={held(r)} />)}</CardContent>
@@ -98,7 +98,7 @@ function FoldTrigger({ title, note, mark, children }: { title: string; note: str
 const PaidBadge = ({ paid }: { paid: string | null }) => paid === null ? null : paid === 'Paid' ? <Done>Paid</Done> : <Todo>{paid || 'Payment not recorded'}</Todo>
 
 /** Everything needed to hand an order over, with nothing to open. Every step can be taken back from the same card. */
-export function PickupCard({ order, leaving, act }: { order: Order; leaving: boolean; act: Act }) {
+export function PickupCard({ order, leaving, act, edit }: { order: Order; leaving: boolean; act: Act; edit: () => void }) {
   const left = order.left.length
   const part = order.items.some((x) => x.picked)
   const pay = order.paid === 'Paid' ? 'Unpaid' : 'Paid'
@@ -114,8 +114,8 @@ export function PickupCard({ order, leaving, act }: { order: Order; leaving: boo
             <PaidBadge paid={order.paid} />
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {leaving && <Ring />}
+        <div className="flex shrink-0 items-center gap-2 -mr-3">
+          {leaving ? <span className="grid size-11 place-items-center"><Ring /></span> : <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={'Edit ' + order.customer} onClick={edit}><PencilIcon /></Button>}
         </div>
       </CardHeader>
       <CardContent className={order.gone ? 'border-t py-2.5' : 'px-0'}>

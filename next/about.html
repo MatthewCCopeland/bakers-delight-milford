@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <meta name="description" content="A private tool for staff at the Bakers Delight Milford store to pack and hand over Christmas orders." />
+    <link rel="icon" href="./icon.png" />
+    <title>About, Bakers Delight Milford orders</title>
+    <link rel="stylesheet" crossorigin href="./assets/src-BcXfx91G.css">
+  </head>
+  <body>
+    <header class="border-b pt-[env(safe-area-inset-top)]">
+      <div class="mx-auto flex min-h-14 max-w-2xl items-center gap-2 px-4">
+        <img src="./icon.png" alt="Bakers Delight" width="32" height="32" class="size-8 rounded-md" />
+        <span class="font-medium">Bakers Delight Milford</span>
+        <a href="./" class="ml-auto inline-flex h-11 items-center rounded-lg border px-3 text-sm font-medium hover:bg-muted">Open orders</a>
+      </div>
+    </header>
+    <main class="mx-auto max-w-2xl px-4 py-8 leading-7 [&_a]:underline [&_a]:underline-offset-4 [&_h2]:mt-8 [&_h2]:text-lg [&_h2]:font-semibold [&_li]:mt-2 [&_p]:mt-2 [&_ul]:list-disc [&_ul]:pl-5">
+      <h1 class="text-2xl font-semibold">About this app</h1>
+      <p>This is a private tool for staff at the Bakers Delight Milford store. They use it to pack Christmas orders and hand them over at the counter.</p>
+      <p>It is not an official Bakers Delight website. The Bakers Delight name and logo belong to Bakers Delight.</p>
+      <h2>What it does</h2>
+      <ul>
+        <li><strong>Pack</strong> lists orders by pickup time, with a tick box for each item.</li>
+        <li><strong>Pickup</strong> finds an order by name, phone number or item, shows whether it is paid, and records when it was picked up.</li>
+        <li>Orders can be corrected, added and removed, and the sheet is updated straight away.</li>
+        <li><strong>Totals</strong> counts how many of each item are left to pack.</li>
+      </ul>
+      <h2>Why it asks for a Google sign-in</h2>
+      <p>The orders are kept in a private Google Sheet. Staff sign in with Google and choose that sheet once. The app then uses their sign-in to read the sheet and save their changes to it.</p>
+      <p>Only people the sheet has been shared with can see the orders. This website holds no orders itself.</p>
+      <h2>Your information</h2>
+      <p>The <a href="./privacy.html">privacy policy</a> explains what the app reads, saves and keeps on your device.</p>
+    </main>
+    <footer class="mx-auto flex max-w-2xl gap-4 border-t px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-sm text-muted-foreground">
+      <a href="./about.html" class="inline-flex h-11 items-center underline-offset-4 hover:underline">About</a>
+      <a href="./privacy.html" class="inline-flex h-11 items-center underline-offset-4 hover:underline">Privacy</a>
+      <a href="./" class="inline-flex h-11 items-center underline-offset-4 hover:underline">Orders</a>
+    </footer>
+  </body>
+</html>

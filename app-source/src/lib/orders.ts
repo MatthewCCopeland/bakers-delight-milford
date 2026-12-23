@@ -1,6 +1,7 @@
 // Turns the sheet's rows into orders, and keeps the list on screen in step with the sheet.
+import { minutes } from '@/lib/cells'
 import { PICKUP_DAY, TIME_ZONE } from '@/config'
-import { getOrders, onSignedIn, renewQuietly, saveTicks, getSession, onSession, type Change, type Field, type Row, type Value } from '@/lib/google'
+import { getOrders, overwritten, saveEdit, onSignedIn, renewQuietly, saveTicks, getSession, onSession, type Change, type Field, type Row, type Value } from '@/lib/google'
 
 export type Order = {
   k: string
@@ -17,15 +18,6 @@ export type Order = {
 }
 export type Total = { k: string; name: string; all: number; ready: number; gone: number; lines: { row: Row; order: Order }[] }
 
-export function minutes(t: string) {
-  const m = /^(\d{1,2})(?:[:.](\d{2}))?(?::\d{2})?\s*([ap])?\.?m?\.?$/i.exec(t)
-  if (!m) return 9999
-  const p = (m[3] ?? '').toLowerCase()
-  let h = +m[1]
-  if (p === 'p' && h < 12) h += 12
-  if (p === 'a' && h === 12) h = 0
-  return h * 60 + +(m[2] ?? 0)
-}
 // Some orders only say roughly when. They sort at the early end of what the words can mean, so they are packed in time.
 const ROUGHLY: [RegExp, number][] = [[/mid.?morning/, 9 * 60], [/morning/, 7 * 60], [/after.?noon/, 12 * 60], [/mid.?day|noon|lunch/, 11 * 60 + 30], [/evening|close|closing/, 15 * 60], [/open/, 0]]
 export function sortTime(t: string) {
@@ -144,7 +136,9 @@ export async function refresh() {
   try {
     const fresh = await getOrders()
     if (mine === stamp && !busy) publish({ ...accept(fresh), message: '' })
-    if (!busy && Date.now() - lastTouch > 20000) renewQuietly()
+    const lost = overwritten(fresh)
+    if (lost.length && !busy) { loading = false; await exclusive(() => saveEdit(() => ({ change: [], add: lost }))); return }
+    if (!busy && !editing && Date.now() - lastTouch > 20000) renewQuietly()
   } catch (e) {
     const text = explain(e)
     // No longer shared, or the hour is up: take names and numbers off the screen until someone signs in. Unsaved ticks stay queued.
@@ -154,6 +148,9 @@ export async function refresh() {
   loading = false
 }
 let lastTouch = Date.now()
+// Renewing leaves the page for a moment, which would lose a half-filled form.
+let editing = false
+export const setEditing = (on: boolean) => { editing = on }
 let onFailed = () => {}
 export const whenSaveFails = (fn: () => void) => { onFailed = fn }
 /** The time at the bakery, written like the pickup times in the sheet: 9:42 am. */
@@ -193,6 +190,22 @@ async function pump() {
     }
   }
   busy = false
+}
+/** Runs a bigger change on its own: after the ticks that are waiting, and with no refresh in between. */
+export async function exclusive(work: () => Promise<Row[]>) {
+  while (busy) await new Promise((go) => setTimeout(go, 100))
+  busy = true
+  stamp++
+  try {
+    publish({ ...accept(await work()), message: '' })
+  } catch (e) {
+    if ((e as Error).message === 'NO_ACCESS') { rows = null; publish() }
+    throw e
+  } finally {
+    busy = false
+    if (queue.length) void pump()
+    else void refresh()
+  }
 }
 export function startList() {
   onSignedIn(() => void refresh())
